@@ -38,7 +38,7 @@ export function ttsSupported(): boolean {
  * no voice exists for the language — the caller should surface that rather
  * than pretend it spoke.
  */
-export function speak(text: string, lang: LangCode = 'mr'): boolean {
+export function speak(text: string, lang: LangCode = 'mr', onError?: () => void): boolean {
   if (!ttsSupported() || !text.trim()) return false;
 
   const synth = window.speechSynthesis;
@@ -59,8 +59,11 @@ export function speak(text: string, lang: LangCode = 'mr'): boolean {
   utter.rate = 0.92;
   utter.pitch = 1;
 
-  synth.speak(utter);
-  return true;
+  utter.onerror = ({ error }) => {
+    if (error !== 'interrupted' && error !== 'canceled') onError?.();
+  };
+  try { synth.speak(utter); return true; }
+  catch { return false; }
 }
 
 export function stopSpeaking(): void {
@@ -86,7 +89,8 @@ interface SpeechRecognitionLike {
   interimResults: boolean;
   start(): void;
   stop(): void;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  abort?(): void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
 }
@@ -103,7 +107,7 @@ export function sttSupported(): boolean {
   return typeof window !== 'undefined' && recognitionCtor() !== null;
 }
 
-export interface ListenHandle { stop: () => void }
+export interface ListenHandle { stop: () => void; cancel: () => void }
 
 /**
  * Listen once and resolve with the transcript.
@@ -126,22 +130,43 @@ export function listen(
   rec.lang = bcp47(lang);
   rec.continuous = false;
   rec.interimResults = Boolean(handlers.onInterim);
+  let finished = false;
+  let failed = false;
+  let transcript = '';
 
   rec.onresult = (e) => {
     let finalText = '';
     let interim = '';
     for (let i = 0; i < e.results.length; i += 1) {
-      const alt = e.results[i][0];
-      const isFinal = (e.results[i] as unknown as { isFinal?: boolean }).isFinal;
-      if (isFinal) finalText += alt.transcript;
-      else interim += alt.transcript;
+      const result = e.results[i];
+      if (!result[0]) continue;
+      if (result.isFinal) finalText += ' ' + result[0].transcript;
+      else interim += ' ' + result[0].transcript;
     }
-    if (interim) handlers.onInterim?.(interim);
-    if (finalText) handlers.onResult(finalText.trim());
+    if (interim.trim()) handlers.onInterim?.(`${finalText}${interim}`.trim());
+    const next = finalText.trim();
+    if (next && next !== transcript) {
+      transcript = next;
+      handlers.onResult(transcript);
+    }
   };
-  rec.onerror = (e) => handlers.onError?.(e.error);
-  rec.onend = () => handlers.onEnd?.();
+  rec.onerror = (e) => { failed = true; handlers.onError?.(e.error); };
+  rec.onend = () => {
+    finished = true;
+    if (!failed && !transcript) handlers.onError?.('no-speech');
+    handlers.onEnd?.();
+  };
 
   try { rec.start(); } catch { handlers.onError?.('start-failed'); return null; }
-  return { stop: () => rec.stop() };
+  return {
+    stop: () => { if (!finished) rec.stop(); },
+    cancel: () => {
+      rec.onresult = rec.onerror = rec.onend = null;
+      if (!finished) {
+        finished = true;
+        if (rec.abort) rec.abort();
+        else rec.stop();
+      }
+    },
+  };
 }

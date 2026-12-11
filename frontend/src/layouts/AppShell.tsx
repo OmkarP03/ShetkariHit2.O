@@ -9,6 +9,7 @@ const tabs = [
   { to: '/today', label: 'nav.home', icon: 'home' },
   { to: '/prices', label: 'nav.prices', icon: 'chart' },
   { to: '/market', label: 'workspace.market', icon: 'market' },
+  { to: '/advisor', label: 'farmAdvisor.title', icon: 'chat' },
   { to: '/weather', label: 'workspace.weather', icon: 'weather' },
   { to: '/schemes', label: 'nav.schemes', icon: 'scheme' },
 ] as const;

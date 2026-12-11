@@ -3,6 +3,7 @@ const paths = {
   home: 'm3 10 9-7 9 7v10H3z M9 20v-6h6v6',
   chart: 'M4 4v16h16 M7 15l4-4 4 2 5-7',
   market: 'M4 10v10h16V10 M3 10l2-6h14l2 6H3 M9 20v-6h6v6',
+  chat: 'M20 11a7 7 0 0 1-7 7H9l-5 3v-5a7 7 0 0 1 5-12h4a7 7 0 0 1 7 7ZM8 11h8',
   weather: 'M6 16h12a3 3 0 1 0-.8-5.9 5 5 0 0 0-9.5 1.1A2.5 2.5 0 1 0 6 16ZM5 4v2 M2 7h2 M9 3l-1 2 M8 20l-1 2 M13 20l-1 2 M18 20l-1 2',
   scheme: 'M5 9v11h14V9 M3 9l9-5 9 5H3 M9 20v-6h6v6',
   field: 'm3 11 9-6 9 6-9 8z M7 14l9-6 M11 17l9-6',

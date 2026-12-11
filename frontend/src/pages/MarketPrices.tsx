@@ -37,6 +37,7 @@ export default function MarketPrices() {
       <header className="workspace-title">
         <div><h1>{t('workspace.market')}</h1><p>{t('directory.subtitle')}</p></div>
         <div className="flex flex-wrap gap-3">
+          <Link className="detail-link" to="/advisor">{t('farmAdvisor.title')}<Icon name="arrow" /></Link>
           <Link className="detail-link" to="/market/charts">{t('charts.title')}<Icon name="chart" /></Link>
           <a className="detail-link" href="https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi"
             target="_blank" rel="noreferrer">{t('directory.official')}<Icon name="arrow" /></a>

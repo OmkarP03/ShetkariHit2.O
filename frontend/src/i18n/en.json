@@ -254,6 +254,48 @@
     "invalidDates": "Select a From date on or before the To date. Choose dates up to today.",
     "coverage": "The live feed covers up to 30 recent days. Older dates appear when a saved AGMARKNET report is available."
   },
+  "farmAdvisor": {
+    "title": "Farm advisor",
+    "intro": "Ask about a cotton market, forecast, or general farming topic. Chats are saved in this browser.",
+    "history": "Saved chats",
+    "newChat": "New chat",
+    "example": "Try asking “What is the cotton price at APMC Akhadabalapur?”",
+    "category": "Question type",
+    "price": "Cotton prices and forecasts",
+    "other": "General farming questions",
+    "aiSource": "Gemini guidance",
+    "priceSource": "ShetkariHit cotton market data and model",
+    "signIn": "Sign in to ask general farming questions.",
+    "generalNote": "Your question, district and recent general chat messages are sent to Gemini. Up to 10 answers per hour.",
+    "send": "Send question",
+    "remaining": "{{count}} general answers left in the current hour",
+    "setup": "General advice needs the Farm Advisor function and Gemini key configured in Supabase. Cotton questions are available.",
+    "limit": "The general advisor is at its limit. Try later or ask a cotton price question.",
+    "error": "The advisor could not answer this time. Try again.",
+    "storageError": "The answer is visible, but this browser could not save the chat."
+  },
+  "advisorVoice": {
+    "language": "Spoken language",
+    "finish": "Finish recording",
+    "audioFile": "Transcribe an audio file",
+    "localHint": "On-device transcription keeps your audio in this browser. The model downloads on first use. Check market names before sending.",
+    "marathiHint": "Marathi transcription runs in this browser. The first use downloads about 200 MB. Check the market name before sending.",
+    "permission": "Microphone access was blocked. Allow it in your browser’s site settings, or choose an audio file.",
+    "device": "The browser couldn’t open a microphone. Check the input device or choose an audio file.",
+    "noSpeech": "No words were recognized. Try speaking again a little closer to the microphone.",
+    "unreliable": "The transcript repeated itself and was discarded. Check the spoken language and try again, or type your question.",
+    "micUnsupported": "Microphone recording is unavailable in this browser. Choose an audio file, or open the app in Chrome or Edge.",
+    "localError": "On-device transcription could not start. Check your connection for the first model download and try again.",
+    "length": "Use an audio clip up to 15 seconds and 10 MB.",
+    "format": "That audio format couldn’t be read. Try a short WAV or MP3 file.",
+    "playback": "Your browser couldn’t read this answer aloud.",
+    "status": {
+      "permission": "Waiting for microphone access.",
+      "recording": "Recording up to 15 seconds. Click Finish recording when done.",
+      "loading": "Getting the speech model ready. The first download may take a moment.",
+      "transcribing": "Turning your audio into text…"
+    }
+  },
   "farmWeather": {
     "subtitle": "Seven-day outlook for Maharashtra, with temperatures in °C, precipitation and wind.",
     "source": "Open-Meteo",

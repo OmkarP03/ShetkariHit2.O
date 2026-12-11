@@ -5,6 +5,7 @@ import {
   cottonCatalog, cottonHistoryCsv, cottonPriceHistory, cottonSeriesId, fetchCottonReportHistory,
   isCurrentSeries, marketDate, predictCotton, rankDailyCottonPrices, type CottonSeries,
 } from './cottonForecast';
+import { answerPrice } from './priceAdvisor';
 
 const market = {
   district: 'Buldhana',
@@ -158,6 +159,18 @@ describe('cotton forecast browser integration', () => {
     ] });
     const archived = await fetchCottonReportHistory(selected, '2026-03-12', '2026-03-12', signal);
     expect(archived).toEqual({ partial: false, reports: [] });
+  });
+
+  it('answers the named market in Marathi and follows up with a forecast sourced from the same series', async () => {
+    const quote = await answerPrice('आखाडा बाळापूर येथे कापसाचा भाव काय आहे?', 'mr');
+    expect(quote.context).toMatchObject({ district: 'Hingoli', market: hingoli.market });
+    expect(quote.text).toContain('AGMARKNET official report');
+    const forecast = await answerPrice('७ दिवसांचा अंदाज', 'mr', undefined, quote.context);
+    expect(forecast.context).toMatchObject({ market: hingoli.market, variety: 'Desi', horizon: 7 });
+    expect(forecast.links?.[0]?.to).toMatch(/^\/prices\?/);
+    expect((await answerPrice('What is the rate for soybean?', 'en', 'Hingoli')).text).toContain('cotton only');
+    expect((await answerPrice('What is the 7-day forecast for APMC Akhadabalapur in Nanded?', 'en')).text)
+      .toContain('market and district do not match');
   });
 });
 

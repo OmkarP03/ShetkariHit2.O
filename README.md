@@ -27,6 +27,14 @@ Open [ShetkariHit](http://localhost:5173). The dashboard, bundled cotton archive
 
 The Ask screen routes English or Marathi questions to the appropriate data source and reads saved advisory records for the selected field. Voice transcription depends on browser support. Scheduled ingestion, a crop diagnosis engine, automatic advisory generation, and a soybean forecast are outside the current release.
 
+### Farm Advisor
+
+Open **Market Prices → Farm advisor** or follow the link from **Ask**. The cotton advisor uses the app's existing reported prices, observation dates, and 1-, 7-, and 30-day forecasts. Chats are saved in the current browser. The cotton mode requires no Gemini key.
+
+Choose the spoken language in **Farm Advisor**, then use **Use microphone** or **Transcribe an audio file**. Marathi uses [AI4Bharat IndicConformer, exported for ONNX](https://huggingface.co/parismitaglobalsolutions/indicconformer-sherpa-onnx) and English uses Whisper Tiny. The browser downloads the selected model on first use and processes the audio locally. Review the editable transcript before sending.
+
+For general farming questions, apply migration 005 in Supabase, set `GEMINI_API_KEY` as an Edge Function secret, and deploy `supabase/functions/farm-advisor`. When using the linked Supabase CLI, deploy with `supabase functions deploy farm-advisor --no-verify-jwt`. The function validates the signed-in session with Supabase Auth before generating an answer. It applies a rolling limit of ten successful Gemini answers per hour and sends only the question, optional district, and up to six recent general-chat messages to Gemini. Deploying the function does not change existing account or marketplace tables.
+
 Open **Compare mandis** from the market tools navigation to compare two markets quoting the same cotton variety. The page shows the date of each quote, an estimate based on your transport and commission costs, and dated market history with an Excel-compatible CSV download. The comparison works without an account.
 
 Open **Market charts** to select a district, APMC, cotton variety and date range. The page requests dated AGMARKNET prices through India API for the overlapping recent 30-day window and fills available gaps from saved AGMARKNET reports. The line and bar charts show modal prices in rupees per quintal. The pie chart shows the share of reports in each price band. Open the record table to see each observation and its source.

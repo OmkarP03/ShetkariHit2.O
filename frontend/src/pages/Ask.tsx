@@ -65,7 +65,10 @@ export default function Ask() {
 
   return (
     <div className="page-shell">
-      <header className="workspace-title"><div><h1>{t('nav.ask')}</h1><p>{t('askPage.subtitle')}</p></div></header>
+      <header className="workspace-title">
+        <div><h1>{t('nav.ask')}</h1><p>{t('askPage.subtitle')}</p></div>
+        <Link className="detail-link" to="/advisor">{t('farmAdvisor.title')}<Icon name="arrow" /></Link>
+      </header>
       <section className="white-card">
         <form className="space-y-4" onSubmit={submit}>
           <div className="field-grid">

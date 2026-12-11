@@ -26,6 +26,7 @@ const Schemes = lazy(() => import('@/pages/Schemes'));
 const Account = lazy(() => import('@/pages/Account'));
 const MyField = lazy(() => import('@/pages/MyField'));
 const Ask = lazy(() => import('@/pages/Ask'));
+const AdvisorScreen = lazy(() => import('@/pages/AdvisorScreen'));
 const CropAdvisory = lazy(() => import('@/pages/CropAdvisory'));
 const AIRecommendation = lazy(() => import('@/pages/AIRecommendation'));
 const SetupFarm = lazy(() => import('@/pages/SetupFarm'));
@@ -43,7 +44,7 @@ function AuthPage({ children }: { children: JSX.Element }) {
   const { state } = useLocation();
   if (!ready) return <Splash />;
   if (supabaseConfigError) return <AuthLayout><SetupNeeded reason={supabaseConfigError} /></AuthLayout>;
-  const next = typeof state?.from === 'string' && /^\/(account|field|crop|advisory|ask|setup|marketplace)(\/|$)/.test(state.from)
+  const next = typeof state?.from === 'string' && /^\/(account|field|crop|advisor|advisory|ask|setup|marketplace)(\/|$)/.test(state.from)
     ? state.from : '/today';
   return session ? <Navigate to={next} replace /> : <AuthLayout>{children}</AuthLayout>;
 }
@@ -90,6 +91,7 @@ export default function App() {
         <Route path="/field" element={<Private><MyField /></Private>} />
         <Route path="/field/:plotId" element={<Private><MyField /></Private>} />
         <Route path="/ask" element={<Private><Ask /></Private>} />
+        <Route path="/advisor" element={<AdvisorScreen />} />
         <Route path="/crop" element={<Private><CropAdvisory /></Private>} />
         <Route path="/advisory" element={<Private><CropAdvisory /></Private>} />
         <Route path="/advisory/:advisoryId" element={<Private><AIRecommendation /></Private>} />

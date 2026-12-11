@@ -371,7 +371,7 @@
     padding: 3px 4px env(safe-area-inset-bottom);
     box-shadow: 0 -2px 12px #17312628;
   }
-  .workspace-sidebar nav { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; gap: 2px; }
+  .workspace-sidebar nav { grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; gap: 2px; }
   .workspace-sidebar nav a { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 5px 2px; text-align: center; font-size: 10px; line-height: 1.22; }
   .workspace-sidebar nav a[href="/field"] { display: none; }
   .workspace-sidebar nav svg { width: 19px; height: 19px; }
