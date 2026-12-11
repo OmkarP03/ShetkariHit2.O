@@ -162,7 +162,10 @@ export function friendlyAuthError(message: string): string {
     return 'That password has appeared in a data breach. Please choose a different one.';
   }
   if (m.includes('network') || m.includes('fetch')) {
-    return 'No internet connection. Please check your network and try again.';
+    return 'The sign-in service could not be reached. Try again shortly.';
+  }
+  if (m.includes('service unavailable') || m.includes('unexpected failure')) {
+    return 'The sign-in service is temporarily unavailable.';
   }
   return message;
 }

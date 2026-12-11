@@ -19,10 +19,14 @@ export const supabaseConfigError: string | null = (() => {
   if (anonKey.includes('your-anon-key')) {
     return 'VITE_SUPABASE_ANON_KEY is still the placeholder from .env.example';
   }
-  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(url)) {
-    return `VITE_SUPABASE_URL does not look like a Supabase URL: ${url}`;
+  try {
+    const address = new URL(url);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(address.hostname);
+    if (address.protocol === 'https:' || (local && address.protocol === 'http:')) return null;
+  } catch {
+    return 'VITE_SUPABASE_URL must be a valid URL';
   }
-  return null;
+  return 'VITE_SUPABASE_URL must use HTTPS outside localhost';
 })();
 
 /**
@@ -34,8 +38,8 @@ export const supabaseConfigError: string | null = (() => {
  * shown the setup screen by then.
  */
 export const supabase = createClient<Database>(
-  url || 'https://unconfigured.supabase.co',
-  anonKey || 'unconfigured',
+  supabaseConfigError ? 'https://unconfigured.supabase.co' : url,
+  supabaseConfigError ? 'unconfigured' : anonKey,
   {
     auth: {
       persistSession: true,

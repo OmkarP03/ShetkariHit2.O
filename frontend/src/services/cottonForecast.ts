@@ -1,6 +1,27 @@
+import agmarknetReportCorrections from './agmarknetReportCorrections.json';
+
 const DAY_MS = 86_400_000;
-const MODEL_URL = '/models/cotton/cotton_daily_forecast_model.json';
-const DATA_URL = '/models/cotton/daily_market_prices.csv';
+const MODEL_URL = `${import.meta.env.BASE_URL}models/cotton/cotton_daily_forecast_model.json`;
+const DATA_URL = `${import.meta.env.BASE_URL}models/cotton/daily_market_prices.csv`;
+const RECENT_URL = `${import.meta.env.BASE_URL}models/cotton/recent_market_prices.json`;
+const LIVE_URL = 'https://api.dharun.dev/v1/mandi?commodity=Cotton&state=Maharashtra&limit=1000';
+export const RECENT_COTTON_SOURCE = 'https://api.dharun.dev/docs/mandi';
+export const OFFICIAL_COTTON_SOURCE = 'https://agmarknet.gov.in/';
+export const COTTON_REFRESH_MS = 30 * 60_000;
+export const MAX_COTTON_DATA_AGE = 30;
+const SELECTION_KEY = 'shetkarihit.cotton-series';
+
+type PriceSource = 'archive' | 'recent' | 'official';
+
+const priceSources: Record<PriceSource, { label: string; url?: string }> = {
+  archive: { label: 'ShetkariHit archive' },
+  recent: { label: 'AGMARKNET via India API', url: RECENT_COTTON_SOURCE },
+  official: { label: 'AGMARKNET official report', url: OFFICIAL_COTTON_SOURCE },
+};
+
+export function cottonPriceSource(source: PriceSource) {
+  return priceSources[source];
+}
 
 export interface CottonSeries {
   district: string;
@@ -8,6 +29,9 @@ export interface CottonSeries {
   variety: string;
   latestDate: string;
   observations: number;
+  latestPrice: number;
+  latestSource: PriceSource;
+  archiveDate: string | null;
 }
 
 export interface CottonPrediction {
@@ -21,7 +45,8 @@ export interface CottonPrediction {
   data_age_days: number;
   input_status: 'current' | 'stale_fallback';
   confidence: 'normal' | 'reduced' | 'low';
-  validation_mape: number;
+  validation_mape: number | null;
+  anchor_only: boolean;
   warning: string | null;
 }
 
@@ -34,6 +59,7 @@ interface PriceRecord {
   arrivals_tonnes: number;
   modal_price: number;
   actual_rain_mm: number;
+  source: PriceSource;
 }
 
 interface RidgeModel {
@@ -74,23 +100,31 @@ interface ModelBundle {
 
 interface Runtime {
   model: ModelBundle;
-  records: PriceRecord[];
   groups: Map<string, PriceRecord[]>;
   series: CottonSeries[];
 }
 
 let runtimePromise: Promise<Runtime> | null = null;
+let nextRefresh = 0;
 
 export function loadCottonRuntime(): Promise<Runtime> {
-  if (!runtimePromise) runtimePromise = loadRuntime();
+  if (!runtimePromise || Date.now() >= nextRefresh) {
+    nextRefresh = Date.now() + COTTON_REFRESH_MS;
+    runtimePromise = loadRuntime().catch((error: unknown) => {
+      runtimePromise = null;
+      throw error;
+    });
+  }
   return runtimePromise;
 }
 
 async function loadRuntime(): Promise<Runtime> {
-  const [modelResponse, dataResponse] = await Promise.all([fetch(MODEL_URL), fetch(DATA_URL)]);
+  const [modelResponse, dataResponse, snapshot, live] = await Promise.all([
+    fetch(MODEL_URL), fetch(DATA_URL), readRecentReports(RECENT_URL, 'records'), readRecentReports(LIVE_URL, 'data'),
+  ]);
   if (!modelResponse.ok || !dataResponse.ok) throw new Error('Cotton prediction files could not be loaded.');
   const model = await modelResponse.json() as ModelBundle;
-  const records = parseCsv(await dataResponse.text()).map((row) => ({
+  const records = parseCsv(await dataResponse.text()).filter((row) => row.verified === '1').map((row) => ({
     date: row.date,
     dateMs: parseDate(row.date).getTime(),
     district: normalizeDistrict(row.district),
@@ -99,16 +133,83 @@ async function loadRuntime(): Promise<Runtime> {
     arrivals_tonnes: number(row.arrivals_tonnes, 0),
     modal_price: number(row.modal_price),
     actual_rain_mm: number(row.actual_rain_mm, 0),
-  })).filter((row) => Number.isFinite(row.modal_price));
-  const groups = groupSeries(records);
-  const series = [...groups.values()].map((rows) => ({
-    district: rows[0].district,
-    market: rows[0].market,
-    variety: rows[0].variety,
-    latestDate: rows[rows.length - 1].date,
-    observations: rows.length,
-  })).sort((a, b) => b.latestDate.localeCompare(a.latestDate) || a.market.localeCompare(b.market));
-  return { model, records, groups, series };
+    source: 'archive' as const,
+  })).filter((row) => Number.isFinite(row.dateMs) && row.modal_price > 0);
+  if (!records.length || !Array.isArray(model.models) || !model.models.length) {
+    throw new Error('Cotton prediction files contain no usable data.');
+  }
+  // The official report can fill gaps in the mirror's dated feeds.
+  const official = parseRecentReports(agmarknetReportCorrections, 'official');
+  const groups = groupSeries(mergeReports(records, [snapshot, live, official]));
+  const series = [...groups.values()].map((rows) => {
+    const latest = rows[rows.length - 1];
+    const archived = rows.filter((row) => row.source === 'archive');
+    return {
+      district: latest.district, market: latest.market, variety: latest.variety,
+      latestDate: latest.date, observations: rows.length, latestPrice: latest.modal_price,
+      latestSource: latest.source, archiveDate: archived.length > 1 ? archived[archived.length - 1].date : null,
+    };
+  }).sort((a, b) => b.latestDate.localeCompare(a.latestDate) || a.market.localeCompare(b.market));
+  return { model, groups, series };
+}
+
+async function readRecentReports(url: string, key: 'records' | 'data'): Promise<PriceRecord[]> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return [];
+    const payload = await response.json();
+    return parseRecentReports(Array.isArray(payload?.[key]) ? payload[key] : [], 'recent');
+  } catch {
+    return [];
+  }
+}
+
+function parseRecentReports(rows: unknown[], source: 'recent' | 'official'): PriceRecord[] {
+  const today = marketDate();
+  return rows.flatMap((value) => {
+    if (!value || typeof value !== 'object') return [];
+    const row = value as Record<string, unknown>;
+    if (row.state !== 'Maharashtra' || row.commodity !== 'Cotton'
+      || typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || row.date > today
+      || typeof row.district !== 'string' || typeof row.market !== 'string' || typeof row.variety !== 'string'
+      || typeof row.min_price !== 'number' || typeof row.modal_price !== 'number' || typeof row.max_price !== 'number'
+      || ![row.min_price, row.modal_price, row.max_price].every(Number.isFinite)
+      || !(row.min_price > 0 && row.min_price <= row.modal_price && row.modal_price <= row.max_price)) return [];
+    const date = parseDate(row.date);
+    if (!Number.isFinite(date.getTime()) || isoDate(date) !== row.date) return [];
+    const district = normalizeDistrict(row.district);
+    const market = normalizeText(row.market);
+    const variety = normalizeText(row.variety);
+    if (!district || !market || !variety) return [];
+    return [{
+      date: row.date, dateMs: date.getTime(), district, market, variety, modal_price: row.modal_price,
+      arrivals_tonnes: NaN, actual_rain_mm: NaN, source,
+    }];
+  });
+}
+
+function mergeReports(archive: PriceRecord[], feeds: PriceRecord[][]): PriceRecord[] {
+  const marketKey = (row: PriceRecord) => seriesKey(row).toLowerCase();
+  const dayKey = (row: PriceRecord) => marketKey(row) + '\u001f' + row.date;
+  const names = new Map(archive.map((row) => [marketKey(row), row]));
+  const merged = new Map(archive.map((row) => [dayKey(row), row]));
+  for (const feed of feeds) {
+    const reports = new Map<string, PriceRecord | null>();
+    for (const row of feed) {
+      const key = dayKey(row);
+      const prior = reports.get(key);
+      // No traded-volume weights are available for combining different grade prices.
+      reports.set(key, prior === undefined || prior?.modal_price === row.modal_price ? row : null);
+    }
+    for (const [key, row] of reports) {
+      if (merged.get(key)?.source === 'archive') continue;
+      if (!row) { merged.delete(key); continue; }
+      const name = names.get(marketKey(row)) ?? row;
+      names.set(marketKey(row), name);
+      merged.set(key, { ...row, district: name.district, market: name.market, variety: name.variety });
+    }
+  }
+  return [...merged.values()];
 }
 
 export async function cottonCatalog(): Promise<{ series: CottonSeries[]; trainedThrough: string }> {
@@ -116,9 +217,84 @@ export async function cottonCatalog(): Promise<{ series: CottonSeries[]; trained
   return { series: runtime.series, trainedThrough: runtime.model.trained_through };
 }
 
+export function rankDailyCottonPrices(series: CottonSeries[], today = marketDate()) {
+  const eligible = series.filter(({ latestDate, latestPrice }) =>
+    latestDate <= today && Number.isFinite(latestPrice) && latestPrice > 0);
+  const date = eligible.reduce((latest, row) => row.latestDate > latest ? row.latestDate : latest, '');
+  const rows = eligible.filter((row) => row.latestDate === date)
+    .sort((a, b) => a.latestPrice - b.latestPrice || cottonSeriesId(a).localeCompare(cottonSeriesId(b)));
+  if (!rows.length) return null;
+
+  // Keep the middle card tied to a real mandi quote, including on even-sized days.
+  return {
+    date,
+    count: rows.length,
+    highest: rows[rows.length - 1],
+    middle: rows[Math.floor((rows.length - 1) / 2)],
+    lowest: rows[0],
+  };
+}
+
+export async function cottonPriceHistory(seriesIds: string[], since: string, until = marketDate()) {
+  const { groups } = await loadCottonRuntime();
+  return seriesIds.map((id) => (groups.get(id) ?? []).filter(({ date }) => date >= since && date <= until)
+    .map(({ date, modal_price, source }) => ({ date, price: modal_price, source })));
+}
+
+export async function fetchCottonReportHistory(market: CottonSeries, from: string, to: string, signal: AbortSignal) {
+  const today = Date.parse(`${marketDate()}T00:00:00Z`);
+  const first = Math.max(parseDate(from).getTime(), today - 29 * DAY_MS);
+  const last = Math.min(parseDate(to).getTime(), today);
+  const dates = Array.from({ length: Math.max(0, (last - first) / DAY_MS + 1) },
+    (_, index) => isoDate(new Date(first + index * DAY_MS)));
+  const selected = cottonSeriesId(market).toLowerCase();
+
+  const [{ groups }, ...fresh] = await Promise.all([
+    loadCottonRuntime(),
+    ...dates.map(async (date) => {
+      const url = new URL(LIVE_URL);
+      url.searchParams.set('date', date);
+      url.searchParams.set('market', market.market);
+      try {
+        const response = await fetch(url.href, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
+        if (!response.ok) return null;
+        const { data, meta } = await response.json();
+        if (!Array.isArray(data) || data.length >= 1000 || meta?.total > data.length
+          || data.some((row) => row?.date !== date)) return null;
+        return parseRecentReports(data, 'recent').filter((row) => seriesKey(row).toLowerCase() === selected);
+      } catch {
+        return null;
+      }
+    }),
+  ]);
+  signal.throwIfAborted();
+  const stored = (groups.get(cottonSeriesId(market)) ?? []).filter((row) => row.date >= from && row.date <= to);
+  const live = fresh.flatMap((rows) => rows ?? []);
+  return {
+    reports: mergeReports([], [
+      stored.filter((row) => row.source === 'recent'), live, stored.filter((row) => row.source === 'official'),
+    ]).sort((a, b) => a.dateMs - b.dateMs).map(({ date, modal_price, source }) => ({ date, price: modal_price, source })),
+    partial: fresh.some((rows) => rows === null),
+  };
+}
+
+export function cottonHistoryCsv(markets: CottonSeries[], history: Awaited<ReturnType<typeof cottonPriceHistory>>): string {
+  const records = markets.flatMap((market, index) => (history[index] ?? []).map((quote) =>
+    [quote.date, market.district, market.market, market.variety, quote.price,
+      cottonPriceSource(quote.source).label]));
+  return [
+    ['date', 'district', 'market', 'variety', 'modal_price_inr_per_quintal', 'source'],
+    ...records,
+  ].map((record) => record.map((value) => {
+    const string = String(value);
+    const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(string) ? "'" + string : string;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }).join(',')).join('\r\n');
+}
+
 export async function predictCotton(
   selection: Pick<CottonSeries, 'district' | 'market' | 'variety'>,
-  asOf = localIsoDate(new Date()),
+  asOf = marketDate(),
 ): Promise<CottonPrediction[]> {
   const runtime = await loadCottonRuntime();
   const key = seriesKey(selection);
@@ -126,24 +302,31 @@ export async function predictCotton(
   if (!rows || rows.length < 2) throw new Error('This market and variety do not have enough verified observations.');
 
   const asOfMs = parseDate(asOf).getTime();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(asOfMs) || isoDate(new Date(asOfMs)) !== asOf) {
+    throw new Error('Choose a valid forecast date.');
+  }
   let index = rows.length - 1;
   while (index >= 0 && rows[index].dateMs > asOfMs) index -= 1;
   if (index < 1) throw new Error('There is not enough history for the selected date.');
   const current = rows[index];
   const ageDays = daysBetween(new Date(current.dateMs), new Date(asOfMs));
-  if (ageDays > 30) {
+  if (ageDays > MAX_COTTON_DATA_AGE) {
     throw new Error(`The latest verified price for this market is ${ageDays} days old. Choose a market with newer data.`);
   }
 
   return runtime.model.models.map((h) => {
-    const x = featureVector(rows, index, h.entity_stats);
-    const modelPrice = current.modal_price * Math.exp(predictReturn(h.model, x));
     const month = new Date(current.dateMs).getUTCMonth() + 1;
     let point = current.modal_price;
+    const anchorOnly = h.prediction_strategy === 'ridge_blend' && current.source !== 'archive';
     if (h.prediction_strategy === 'ridge_blend') {
-      point = current.modal_price * (1 - h.blend) + modelPrice * h.blend;
+      if (!anchorOnly) {
+        const archived = rows.slice(0, index + 1).filter((row) => row.source === 'archive');
+        const x = featureVector(archived, archived.length - 1, h.entity_stats);
+        const modelPrice = current.modal_price * Math.exp(predictReturn(h.model, x));
+        point = current.modal_price * (1 - h.blend) + modelPrice * h.blend;
+      }
     } else if (h.prediction_strategy !== 'persistence') {
-      const monthly = h.drift.month[String(month)];
+      const monthly = h.drift.month[String(month)] ?? h.drift.overall;
       const drift = h.prediction_strategy === 'global_mean' ? h.drift.overall.mean
         : h.prediction_strategy === 'global_median' ? h.drift.overall.median
         : h.prediction_strategy === 'seasonal_mean' ? monthly.mean : monthly.median;
@@ -166,8 +349,9 @@ export async function predictCotton(
       latest_price_date: current.date,
       data_age_days: ageDays,
       input_status: ageDays === 0 ? 'current' : 'stale_fallback',
-      confidence: ageDays === 0 ? 'normal' : ageDays <= 3 ? 'reduced' : 'low',
-      validation_mape: h.validation.model.mape,
+      confidence: ageDays === 0 && !anchorOnly ? 'normal' : ageDays <= 3 ? 'reduced' : 'low',
+      validation_mape: anchorOnly ? null : h.validation.model.mape,
+      anchor_only: anchorOnly,
       warning: ageDays === 0 ? null : `Prediction uses the latest verified price from ${current.date}.`,
     };
   });
@@ -261,11 +445,31 @@ function normalizeText(value: string): string { return String(value || '').trim(
 function number(value: string, fallback = Number.NaN): number { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback; }
 function parseDate(value: string): Date { return new Date(`${value}T00:00:00Z`); }
 function isoDate(value: Date): string { return value.toISOString().slice(0, 10); }
-function localIsoDate(value: Date): string {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+export function marketDate(value = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+export function isCurrentSeries(series: CottonSeries, today = marketDate()): boolean {
+  const age = daysBetween(parseDate(series.latestDate), parseDate(today));
+  return series.observations > 1 && age >= 0 && age <= MAX_COTTON_DATA_AGE;
+}
+export function cottonSeriesId(item: CottonSeries): string { return seriesKey(item); }
+export function selectCottonSeries(series: CottonSeries[], district?: string | null): CottonSeries | undefined {
+  let stored: CottonSeries | null = null;
+  try { stored = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? 'null') as CottonSeries | null; } catch { /* Optional preference. */ }
+  const exact = stored && series.find((item) => seriesKey(item) === seriesKey(stored));
+  const today = marketDate();
+  const current = series.filter((item) => isCurrentSeries(item, today));
+  const local = (item: CottonSeries) => item.district.toLowerCase() === normalizeDistrict(district ?? '').toLowerCase();
+  return (exact && isCurrentSeries(exact, today) ? exact : undefined)
+    ?? current.find((item) => item.district === exact?.district)
+    ?? current.find(local) ?? current[0] ?? exact ?? series.find(local) ?? series[0];
+}
+export function storeCottonSeries(item: CottonSeries): void {
+  try { localStorage.setItem(SELECTION_KEY, JSON.stringify(item)); } catch { /* Optional preference. */ }
 }
 function daysBetween(a: Date, b: Date): number { return Math.round((b.getTime() - a.getTime()) / DAY_MS); }
 function mean(values: number[]): number { return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : Number.NaN; }

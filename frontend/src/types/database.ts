@@ -6,6 +6,28 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+type CottonLotRow = {
+  id: string
+  seller_id: string
+  district: string
+  variety: string
+  grade: string
+  quantity_quintals: number
+  asking_price: number
+  status: "OPEN" | "ACCEPTED" | "CLOSED"
+  created_at: string
+}
+
+type CottonOfferRow = {
+  id: string
+  lot_id: string
+  buyer_id: string
+  seller_id: string
+  price_per_quintal: number
+  status: "PENDING" | "ACCEPTED" | "DECLINED" | "WITHDRAWN"
+  created_at: string
+}
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
@@ -262,6 +284,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      cotton_buyer_requirements: {
+        Row: CottonRequirement
+        Insert: Omit<CottonRequirement, "closed_at" | "created_at">
+        Update: never
+        Relationships: []
+      }
+      cotton_market_lots: {
+        Row: CottonLotRow
+        Insert: Omit<CottonLotRow, "id" | "status" | "created_at"> & { id?: string }
+        Update: never
+        Relationships: []
+      }
+      cotton_market_offers: {
+        Row: CottonOfferRow
+        Insert: never
+        Update: never
+        Relationships: [{
+          foreignKeyName: "cotton_market_offers_lot_id_fkey"
+          columns: ["lot_id"]
+          isOneToOne: false
+          referencedRelation: "cotton_market_lots"
+          referencedColumns: ["id"]
+        }]
       }
       crop_activities: {
         Row: {
@@ -2712,7 +2758,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      close_cotton_requirement: { Args: { p_id: string }; Returns: undefined }
+      cotton_buyer_matches: {
+        Args: { p_id: string; p_find_lots: boolean }
+        Returns: (Pick<CottonRequirement, "id" | "district" | "variety" | "grade" | "minimum_quintals" | "maximum_quintals"> & { price: number })[]
+      }
+      close_cotton_lot: { Args: { p_lot_id: string }; Returns: undefined }
+      make_cotton_offer: { Args: { p_lot_id: string; p_price: number }; Returns: string }
+      resolve_cotton_offer: { Args: { p_offer_id: string; p_action: string }; Returns: undefined }
+      create_plot_with_crop: {
+        Args: {
+          p_plot_id: string
+          p_farm_id: string
+          p_plot_name: string
+          p_area_acres: number
+          p_soil_type: string
+          p_irrigation_type: string
+          p_crop_category_id: string
+          p_crop_name: string
+          p_variety: string
+          p_sowing_date: string
+        }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
@@ -2721,6 +2789,19 @@ export type Database = {
       [_ in never]: never
     }
   }
+}
+
+type CottonRequirement = {
+  id: string
+  buyer_id: string
+  district: string | null
+  variety: string | null
+  grade: string | null
+  minimum_quintals: number
+  maximum_quintals: number
+  maximum_price: number
+  closed_at: string | null
+  created_at: string
 }
 
 type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">

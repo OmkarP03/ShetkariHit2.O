@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useI18n } from '@/i18n';
 import { useFarm } from '@/context/FarmContext';
 import { supabase } from '@/services/supabase';
 import { EmptyState, ProgressBar, Screen, Tabs } from '@/components/ui';
+import { marketDate } from '@/services/cottonForecast';
 import type { Tables } from '@/types/database';
 
 type Stage = Tables<'crop_stage_history'>;
@@ -13,33 +14,40 @@ const TABS = ['Overview', 'Tasks', 'Season Guide'];
 
 export default function CropAdvisory() {
   const { t } = useI18n();
-  const { plots, selected, select, selectedPlot } = useFarm();
+  const { plots, selected, select, selectedPlot, loading, error: farmError } = useFarm();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState(TABS[0]);
-  const [stages, setStages] = useState<Stage[]>([]);
-  const [activities, setActivities] = useState<Activity[]>([]);
+  const [result, setResult] = useState<{ id: string; stages: Stage[]; activities: Activity[]; failed: boolean }>();
 
   const entry = selectedPlot ?? plots[0];
   const crop = entry?.crop ?? null;
 
   useEffect(() => {
-    if (!crop) { setStages([]); setActivities([]); return; }
-    void supabase.from('crop_stage_history').select('*')
-      .eq('crop_cycle_id', crop.id)
-      .order('stage_number', { ascending: true })
-      .then(({ data }) => setStages(data ?? []));
-    void supabase.from('crop_activities').select('*')
-      .eq('crop_cycle_id', crop.id)
-      .gte('activity_date', new Date().toISOString().slice(0, 10))
-      .order('activity_date', { ascending: true }).limit(10)
-      .then(({ data }) => setActivities(data ?? []));
+    if (!crop) return;
+    let active = true;
+    const today = marketDate();
+    const end = new Date(new Date(today + 'T00:00:00Z').getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
+    void Promise.all([
+      supabase.from('crop_stage_history').select('*').eq('crop_cycle_id', crop.id)
+        .order('stage_number'),
+      supabase.from('crop_activities').select('*').eq('crop_cycle_id', crop.id)
+        .gte('activity_date', today).lt('activity_date', end).order('activity_date'),
+    ]).then(([stages, activities]) => {
+      if (active) setResult({
+        id: crop.id, stages: stages.data ?? [], activities: activities.data ?? [],
+        failed: Boolean(stages.error || activities.error),
+      });
+    });
+    return () => { active = false; };
   }, [crop?.id]);
 
   if (!crop) {
     return (
-      <Screen title="Crop Advisory" back={() => navigate(-1)}>
-        <EmptyState title="No crop on this plot yet." hint="Add a crop to see its advisory." />
+      <Screen title={t('askPage.advisories')} back={() => navigate('/field')}>
+        {loading ? <p role="status">{t('common.loading')}</p>
+          : farmError ? <p role="alert" className="text-danger">{farmError}</p>
+          : <EmptyState title="No crop on this plot yet." action={<Link className="btn-secondary" to="/field">{t('workspace.field')}</Link>} />}
       </Screen>
     );
   }
@@ -53,13 +61,17 @@ export default function CropAdvisory() {
     ? Math.max(1, Math.round((new Date(harvest).getTime() - new Date(sown).getTime()) / 86400000))
     : null;
 
+  const details = result?.id === crop.id ? result : undefined;
+  const stages = details?.stages ?? [];
+  const activities = details?.activities ?? [];
   const current = stages.find((s) => s.is_current) ?? stages[stages.length - 1] ?? null;
 
   return (
-    <Screen title="Crop Advisory" back={() => navigate(-1)}>
+    <Screen title={t('askPage.advisories')} back={() => navigate('/field')}>
       {/* Crop switcher — the reference shows Onion / Bhima Super here */}
       <div className="-mt-3 mb-4">
         <select
+          aria-label={t('workspace.field')}
           className="field appearance-none"
           value={selected ?? entry.plot.id}
           onChange={(e) => select(e.target.value)}
@@ -73,6 +85,8 @@ export default function CropAdvisory() {
       </div>
 
       <Tabs tabs={TABS} active={tab} onChange={setTab} />
+      {!details && <p role="status" className="mt-4">{t('common.loading')}</p>}
+      {details?.failed && <p role="alert" className="mt-4 text-danger">{t('common.errorGeneric')}</p>}
 
       {tab === 'Overview' && (
         <div className="mt-4 space-y-4">
@@ -102,18 +116,17 @@ export default function CropAdvisory() {
         </div>
       )}
 
-      {tab === 'Tasks' && (
+      {tab === 'Tasks' && details && !details.failed && (
         <div className="mt-4">
           <h2 className="mb-3 text-lead font-semibold">Next 7 Days Tasks</h2>
           {activities.length === 0 ? (
             <EmptyState
               title="No scheduled tasks."
-              hint="Tasks are written by the advisory engine, which is not built yet."
             />
           ) : (
             <div className="card divide-y divide-hairline p-0">
               {activities.map((a) => (
-                <label key={a.id} className="flex items-center gap-3 p-4">
+                <div key={a.id} className="flex items-center gap-3 p-4">
                   <span className="min-w-0 flex-1">
                     <span className="block text-body font-medium">{a.activity_type}</span>
                     <span className="block text-body text-ink-muted">
@@ -125,15 +138,14 @@ export default function CropAdvisory() {
                       ? new Date(a.activity_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
                       : ''}
                   </span>
-                  <input type="checkbox" className="h-6 w-6 accent-[#7CBF4F]" readOnly checked={false} />
-                </label>
+                </div>
               ))}
             </div>
           )}
         </div>
       )}
 
-      {tab === 'Season Guide' && (
+      {tab === 'Season Guide' && details && !details.failed && (
         <div className="mt-4">
           {stages.length === 0 ? (
             <EmptyState

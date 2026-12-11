@@ -3,7 +3,7 @@ import {
 } from 'react';
 import en from './en.json';
 import mr from './mr.json';
-import { supabase } from '@/services/supabase';
+import { supabase, supabaseConfigError } from '@/services/supabase';
 
 /**
  * Language codes come from the `supported_languages` table (en / mr / hi are
@@ -51,20 +51,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   // Real language list from the database, so it stays in step with the backend.
   useEffect(() => {
+    if (supabaseConfigError) return;
     let cancelled = false;
     supabase
       .from('supported_languages')
       .select('language_code, language_name, native_name')
       .eq('is_active', true)
       .then(({ data, error }) => {
-        if (cancelled || error || !data?.length) return;
-        setLanguages(
-          data.map((r) => ({
+      if (cancelled || error || !data?.length) return;
+      setLanguages((previous) => {
+        const remote = data.map((r) => ({
             code: r.language_code as string,
             name: (r.language_name as string) ?? r.language_code,
             nativeName: (r.native_name as string) ?? r.language_code,
-          })),
-        );
+        }));
+        return previous.map((item) => remote.find((r) => r.code === item.code) ?? item);
+      });
       });
     return () => { cancelled = true; };
   }, []);
@@ -73,6 +75,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setLangState(code);
     localStorage.setItem(STORAGE_KEY, code);
     document.documentElement.lang = code;
+    if (supabaseConfigError) return;
     // Persist to the farmer's profile so the choice follows them to any device.
     // Fire-and-forget: a failure here must never block the UI.
     supabase.auth.getUser().then(({ data }) => {

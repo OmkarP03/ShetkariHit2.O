@@ -52,3 +52,6 @@ coverage/
 # ---- Supabase CLI local stack ----------------------------------------
 supabase/.temp/
 supabase/.branches/
+
+# Staging data awaiting market verification
+models/cotton/daily_forecasting/data/pending/

@@ -3,11 +3,16 @@
  * This is a developer-facing screen, so it is in English only — a farmer will
  * never see it, and translating it would only make it harder to search for.
  */
+import { Link } from 'react-router-dom';
+import { useI18n } from '@/i18n';
+
 export default function SetupNeeded({ reason }: { reason: string }) {
+  const { t } = useI18n();
   return (
     <div className="min-h-dvh bg-canvas px-5 py-10">
       <div className="mx-auto max-w-md">
-        <h1 className="text-display">Setup needed</h1>
+        <h1 className="text-display">{t('auth.setupTitle')}</h1>
+        <p className="mt-2 text-ink-muted">{t('auth.setupBody')}</p>
         <p className="mt-3 text-lead text-warn">{reason}</p>
 
         <ol className="mt-6 space-y-4 text-body text-ink-muted">
@@ -31,14 +36,15 @@ export default function SetupNeeded({ reason }: { reason: string }) {
         </ol>
 
         <pre className="mt-6 overflow-auto rounded-card border border-hairline bg-surface p-4 text-sm">
-{`VITE_SUPABASE_URL=https://naopagzyyhocsogtblab.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGciOi...`}
+{`VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-key`}
         </pre>
 
         <p className="mt-5 text-sm text-ink-faint">
           The anon key is safe in the browser — row level security is what
           protects the data. Never put the service_role key here.
         </p>
+        <Link to="/today" className="btn-secondary mt-5">{t('nav.home')}</Link>
       </div>
     </div>
   );

@@ -1,0 +1,26 @@
+[
+  {
+    "date": "2026-12-09",
+    "state": "Maharashtra",
+    "district": "Hingoli",
+    "market": "APMC Akhadabalapur",
+    "commodity": "Cotton",
+    "variety": "Desi",
+    "grade": "Local",
+    "min_price": 9300,
+    "modal_price": 9450,
+    "max_price": 9600
+  },
+  {
+    "date": "2026-12-10",
+    "state": "Maharashtra",
+    "district": "Hingoli",
+    "market": "APMC Akhadabalapur",
+    "commodity": "Cotton",
+    "variety": "Desi",
+    "grade": "Local",
+    "min_price": 9000,
+    "modal_price": 9250,
+    "max_price": 9500
+  }
+]

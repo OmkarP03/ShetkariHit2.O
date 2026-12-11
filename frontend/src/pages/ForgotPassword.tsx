@@ -44,7 +44,9 @@ export default function ForgotPassword() {
     if (bad) { setError(bad); return; }
     setBusy(true); setError(null);
 
-    const { error: err } = await supabase.auth.signInWithOtp({ phone: toE164(digits) });
+    const { error: err } = await supabase.auth.signInWithOtp({
+      phone: toE164(digits), options: { shouldCreateUser: false },
+    });
     setBusy(false);
     if (err) {
       setError(

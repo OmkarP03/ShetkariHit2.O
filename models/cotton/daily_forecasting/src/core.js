@@ -350,11 +350,35 @@ function trainHorizon(records, horizon, validationStartMs) {
 }
 
 function loadPrepared(file) {
-  return parseCsv(fs.readFileSync(file, "utf8")).map(raw => ({
+  return parseCsv(fs.readFileSync(file, "utf8")).filter(raw => raw.verified === "1").map(raw => ({
     date: raw.date, dateMs: parseDate(raw.date).getTime(), district: normalizeDistrict(raw.district), market: normalizeText(raw.market), variety: normalizeText(raw.variety),
     arrivals_tonnes: number(raw.arrivals_tonnes, 0), min_price: number(raw.min_price), max_price: number(raw.max_price), modal_price: number(raw.modal_price),
     actual_rain_mm: number(raw.actual_rain_mm, 0), source: raw.source, verified: raw.verified
   }));
+}
+
+// Simulate a forecast made before the final holdout began. Strategy selection
+// and interval calibration happen exclusively on earlier observations.
+function auditHorizon(records, horizon, cutoffMs) {
+  const prior = records.filter(record => record.dateMs < cutoffMs);
+  const model = trainHorizon(prior, horizon, cutoffMs - 365 * DAY_MS);
+  const holdout = buildExamples(records, horizon, model.entity_stats, model.tolerance_days)
+    .filter(example => example.originMs >= cutoffMs);
+  if (!holdout.length) throw new Error(`No ${horizon}-day holdout examples.`);
+  const baseline = holdout.map(example => example.currentPrice);
+  const predicted = model.prediction_strategy === "persistence" ? baseline
+    : model.prediction_strategy === "ridge_blend" ? predictions(model.model, holdout, model.blend)
+    : driftPredictions(holdout, model.drift, model.prediction_strategy);
+  const within80 = predicted.filter((price, index) =>
+    Math.abs(price - holdout[index].actual) <= price * model.interval_80_pct).length;
+  return {
+    horizon_days: horizon,
+    strategy: model.prediction_strategy,
+    count: holdout.length,
+    model_mape: metrics(holdout, predicted).mape,
+    baseline_mape: metrics(holdout, baseline).mape,
+    range_80_coverage_pct: 100 * within80 / holdout.length,
+  };
 }
 
 function forecast(modelBundle, records, query) {
@@ -399,4 +423,4 @@ function forecast(modelBundle, records, query) {
 function sha256(file) { return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"); }
 
 module.exports = { FEATURE_NAMES, parseCsv, writeCsv, parseDate, isoDate, number, normalizeDistrict, normalizeText,
-  prepareSourceRows, aggregateDaily, loadPrepared, trainHorizon, forecast, metrics, sha256 };
+  prepareSourceRows, aggregateDaily, loadPrepared, trainHorizon, auditHorizon, forecast, metrics, sha256 };

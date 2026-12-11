@@ -16,5 +16,17 @@ for (const horizon of model.models) {
 }
 const maxDate = records.reduce((max, row) => row.date > max ? row.date : max, "");
 if (model.trained_through !== maxDate) failures.push(`Model ends ${model.trained_through}, but data ends ${maxDate}.`);
+const frontend = path.resolve(base, "../../../frontend/public/models/cotton");
+const assets = [modelFile, dataFile, path.join(base, "artifacts", "metrics.json")];
+if (process.argv.includes("--frontend")) {
+  for (const file of assets) {
+    const copy = path.join(frontend, path.basename(file));
+    if (!fs.existsSync(copy) || sha256(file) !== sha256(copy)) failures.push(`Frontend asset differs: ${path.basename(file)}.`);
+  }
+}
+if (!failures.length && process.argv.includes("--publish")) {
+  fs.mkdirSync(frontend, { recursive: true });
+  for (const file of assets) fs.copyFileSync(file, path.join(frontend, path.basename(file)));
+}
 console.log(JSON.stringify({ status: failures.length ? "failed" : "passed", records: records.length, trained_through: model.trained_through, warnings, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

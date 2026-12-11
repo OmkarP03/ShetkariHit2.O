@@ -1,9 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useI18n } from '@/i18n';
 import { useFarm, type PlotWithCrop } from '@/context/FarmContext';
 import { supabase } from '@/services/supabase';
-import { EmptyState, ProgressBar, Screen, StatRow } from '@/components/ui';
+import { EmptyState, Screen, StatRow } from '@/components/ui';
 /**
  * Leaflet plus its CSS is ~150 KB. Most visits to this screen never open the
  * map, and this app is built for patchy rural connections — so it is fetched
@@ -11,7 +11,7 @@ import { EmptyState, ProgressBar, Screen, StatRow } from '@/components/ui';
  */
 const PlotMap = lazy(() => import('@/components/PlotMap'));
 import {
-  centroid, fromGeoJson, sqMToAcres, toGeoJson, type LatLng,
+  centroid, fromGeoJson, polygonAreaAcres, sqMToAcres, toGeoJson, type LatLng,
 } from '@/services/geo';
 
 function MapLoading() {
@@ -40,17 +40,15 @@ function MapLoading() {
  *      map, the draft boundary and the edit mode all reset with the plot.
  */
 export default function MyField() {
+  const { t } = useI18n();
   const { plotId } = useParams();
-  const { plots, selected, select, loading } = useFarm();
+  const { farm, plots, selected, select, loading, error, reload } = useFarm();
   const navigate = useNavigate();
 
   const found = plots.find((p) => p.plot.id === plotId) ?? null;
   // No id in the URL (or an id that no longer exists): fall back to whatever
   // plot is selected app-wide, then to the first one.
-  const entry = found
-    ?? plots.find((p) => p.plot.id === selected)
-    ?? plots[0]
-    ?? null;
+  const entry = plotId ? found : plots.find((p) => p.plot.id === selected) ?? plots[0] ?? null;
 
   // Put the resolved id into the URL and into the app-wide selection, so the
   // rest of the app (Home, Ask, the crop context) follows this screen.
@@ -64,17 +62,19 @@ export default function MyField() {
 
   if (!entry) {
     return (
-      <Screen title="My Field" back={() => navigate(-1)}>
-        {loading
+      <Screen title={t('workspace.field')} back={() => navigate('/today')}>
+        {error ? <p role="alert" className="text-danger">{error} <button onClick={() => void reload()}>{t('common.retry')}</button></p> : loading
           ? <p className="text-body text-ink-muted">Loading…</p>
+          : plotId && plots.length ? <EmptyState title={t('onboarding.plotNotFound')}
+              action={<Link className="btn-primary" to="/field">{t('workspace.field')}</Link>} />
           : (
             <EmptyState
               title="No plots yet."
               hint="Add a plot and you can trace its boundary on the satellite view."
               action={
-                <button onClick={() => navigate('/setup/plot')} className="btn-primary">
-                  Add a plot
-                </button>
+                <Link to={farm ? '/setup/plot' : '/setup/farm'} className="btn-primary">
+                  {t(farm ? 'onboarding.plotTitle' : 'onboarding.farmTitle')}
+                </Link>
               }
             />
           )}
@@ -124,35 +124,24 @@ function FieldDetail({ entry, plots, onSwitch }: {
   const mapped = saved.length >= 3;
 
   async function save() {
-    if (draft.points.length < 3 || draft.areaSqM <= 0) {
+    const geometry = toGeoJson(draft.points);
+    if (!geometry || draft.areaSqM <= 0) {
       setError('Place at least three corners around your field.');
       return;
     }
     setSaving(true);
     setError(null);
 
-    const acres = Number(sqMToAcres(draft.areaSqM).toFixed(4));
     const mid = centroid(draft.points);
-
-    // area_acres is CHECK-constrained to > 0 in the database; a degenerate
-    // polygon would be rejected there with a message no farmer could read.
-    if (!(acres > 0)) {
-      setSaving(false);
-      setError('That shape has no area. Spread the corners out.');
-      return;
-    }
-
-    const { error: err } = await supabase.from('farm_plots').update({
-      boundary_geojson: toGeoJson(draft.points) as unknown as never,
-      area_acres: acres,
+    const { data, error: err } = await supabase.from('farm_plots').update({
+      boundary_geojson: { type: geometry.type, coordinates: geometry.coordinates },
       latitude: mid ? Number(mid.lat.toFixed(6)) : null,
       longitude: mid ? Number(mid.lng.toFixed(6)) : null,
-    }).eq('id', plot.id);
-
-    setSaving(false);
-    if (err) { setError(err.message); return; }
+    }).eq('id', plot.id).select('id').maybeSingle();
+    if (err || !data) { setSaving(false); setError(err?.message ?? t('common.errorGeneric')); return; }
 
     await reload();
+    setSaving(false);
     setEditing(false);
   }
 
@@ -236,17 +225,12 @@ function FieldDetail({ entry, plots, onSwitch }: {
           {draft.points.length >= 3 && draft.areaSqM > 0 && (
             <div className="mt-3 rounded-card border border-hairline bg-surface p-3">
               <p className="text-body text-ink-muted">
-                Saving will change <span className="text-ink">{plotLabel}</span>&apos;s area from{' '}
-                <span className="text-ink">{plot.area_acres ?? '—'}</span> to{' '}
-                <span className="font-medium text-leaf">
-                  {sqMToAcres(draft.areaSqM).toFixed(2)}
-                </span>{' '}
-                acres.
+                Measured area: <span className="font-medium text-leaf">{sqMToAcres(draft.areaSqM).toFixed(2)} acres</span>
               </p>
             </div>
           )}
 
-          <button onClick={save} disabled={saving || draft.points.length < 3}
+          <button onClick={save} disabled={saving || draft.points.length < 3 || draft.areaSqM <= 0}
             className="btn-primary mt-3">
             {saving ? t('common.loading') : 'Save boundary'}
           </button>
@@ -255,7 +239,7 @@ function FieldDetail({ entry, plots, onSwitch }: {
         <Suspense fallback={<MapLoading />}>
           {/* Keyed by the saved shape so the view refreshes after a save,
               rather than showing the boundary this plot had a moment ago. */}
-          <PlotMap key={`ro-${saved.length}-${plot.area_acres}`}
+          <PlotMap key={JSON.stringify(saved)}
             initial={saved} centre={null} hintAcres={null} readOnly onChange={() => {}} />
         </Suspense>
       ) : (
@@ -290,6 +274,7 @@ function FieldDetail({ entry, plots, onSwitch }: {
         <StatRow label="Soil Type" value={plot.soil_type ?? '—'} />
         <StatRow label="Water Source" value={plot.water_source ?? '—'} />
         <StatRow label="Stage" value={crop?.current_stage ?? '—'} />
+        {mapped && <StatRow label="Measured area" value={`${polygonAreaAcres(saved).toFixed(2)} acres`} />}
         <StatRow
           label="Boundary"
           value={mapped ? `Mapped · ${saved.length} corners` : 'Not mapped'}
@@ -297,14 +282,9 @@ function FieldDetail({ entry, plots, onSwitch }: {
         />
       </div>
 
-      <h2 className="mb-1 mt-6 text-lead font-semibold">Field Health</h2>
-      <div className="card">
-        <p className="text-body text-ink-muted">
-          No health score yet. This needs crop health observations or a
-          satellite vegetation index, and neither is connected — so there is no
-          number to show here rather than an invented one.
-        </p>
-        <div className="mt-3 opacity-40"><ProgressBar value={0} /></div>
+      <div className="mt-4 flex flex-wrap gap-4">
+        <Link className="detail-link" to="/crop">{t('askPage.advisories')}</Link>
+        <Link className="detail-link" to="/ask">{t('nav.ask')}</Link>
       </div>
 
       <div className="h-6" />

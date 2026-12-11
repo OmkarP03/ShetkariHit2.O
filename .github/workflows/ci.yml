@@ -38,6 +38,12 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      - name: Check Cotton Model and Published Assets
+        working-directory: models/cotton/daily_forecasting
+        run: |
+          npm test
+          npm run verify -- --frontend
+
       - name: Build Application
         working-directory: frontend
         env:

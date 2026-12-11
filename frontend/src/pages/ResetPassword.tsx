@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/i18n';
 import { supabase } from '@/services/supabase';
 import PasswordField from '@/components/PasswordField';
@@ -12,21 +13,12 @@ import { assessPassword, friendlyAuthError } from '@/services/validation';
  */
 export default function ResetPassword() {
   const { t } = useI18n();
+  const { ready, session } = useAuth();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
-        setError('This reset link is invalid or has expired. Please request a new one.');
-      }
-      setReady(true);
-    });
-  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,7 +34,14 @@ export default function ResetPassword() {
     navigate('/today', { replace: true });
   }
 
-  if (!ready) return null;
+  if (!ready) return <p role="status">{t('common.loading')}</p>;
+  if (!session) return (
+    <div className="mx-auto max-w-md">
+      <h1 className="text-display">Reset link expired</h1>
+      <p className="mt-2 text-ink-muted">Request a new password reset link to continue.</p>
+      <Link className="btn-primary mt-5" to="/forgot-password">Request a reset link</Link>
+    </div>
+  );
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-12">

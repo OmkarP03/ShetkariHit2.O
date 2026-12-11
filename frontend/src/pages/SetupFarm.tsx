@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/context/AuthContext';
 import { useFarm } from '@/context/FarmContext';
@@ -12,7 +12,7 @@ const SOIL_TYPES = ['Medium Black', 'Deep Black', 'Shallow Black', 'Red', 'Sandy
 export default function SetupFarm() {
   const { t } = useI18n();
   const { user, profile } = useAuth();
-  const { reload } = useFarm();
+  const { farm, loading, error: farmError, reload } = useFarm();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
@@ -24,7 +24,7 @@ export default function SetupFarm() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || busy || loading || farmError || farm) return;
     setBusy(true); setError(null);
 
     // total_area_acres is CHECK-constrained to > 0 in the database, so an
@@ -40,7 +40,7 @@ export default function SetupFarm() {
 
     const { error: err } = await supabase.from('farms').insert({
       farmer_id: user.id,
-      farm_name: form.farmName || 'My Farm',
+      farm_name: form.farmName.trim(),
       total_area_acres: acres,
       primary_water_source: form.waterSource,
       irrigation_type: form.irrigation,
@@ -52,16 +52,19 @@ export default function SetupFarm() {
       is_active: true,
     });
 
-    setBusy(false);
-    if (err) { setError(err.message); return; }
+    if (err) { setBusy(false); setError(err.message); return; }
     await reload();
+    setBusy(false);
     navigate('/setup/plot', { replace: true });
   }
+
+  if (farm && !busy) return <Navigate to="/setup/plot" replace />;
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-10 pt-12">
       <h1 className="text-display">{t('onboarding.farmTitle')}</h1>
       <p className="mt-2 text-body text-ink-muted">{t('onboarding.farmSub')}</p>
+      {farmError && <p role="alert" className="mt-4 text-danger">{farmError} <button onClick={() => void reload()}>{t('common.retry')}</button></p>}
 
       <form onSubmit={onSubmit} className="mt-8 space-y-4">
         <label className="block">
@@ -76,7 +79,7 @@ export default function SetupFarm() {
           <span className="mb-1.5 block text-body text-ink-muted">
             {t('onboarding.totalArea')}<span className="text-danger"> *</span>
           </span>
-          <input className="field" type="number" inputMode="decimal" step="0.1" min="0.1" required
+          <input className="field" type="number" inputMode="decimal" step="0.01" min="0.01" required
             value={form.totalArea}
             onChange={(e) => setForm((f) => ({ ...f, totalArea: e.target.value }))} />
         </label>
@@ -94,8 +97,8 @@ export default function SetupFarm() {
           <span className="text-danger">*</span> All fields are required.
         </p>
 
-        <button type="submit" disabled={busy} className="btn-primary">
-          {busy ? t('common.loading') : t('common.continue')}
+        <button type="submit" disabled={busy || loading || Boolean(farmError)} className="btn-primary">
+          {busy || loading ? t('common.loading') : t('common.continue')}
         </button>
       </form>
     </div>

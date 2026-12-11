@@ -27,28 +27,43 @@ export default function AIRecommendation() {
   const [advisory, setAdvisory] = useState<ResolvedAdvisory | null>(null);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   useEffect(() => {
     if (!advisoryId) { setLoading(false); return; }
+    let active = true;
+    setLoading(true);
+    setLoadError(false);
+    setFeedback(null);
+    setSaveError(false);
     const names = new Map(plots.map(({ plot, crop }) => [
       plot.id,
       { plotName: plot.plot_name ?? '', cropName: crop?.crop_name ?? '' },
     ]));
     supabase.from('farmer_advisories').select('*').eq('id', advisoryId).maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (!active) return;
         setAdvisory(data ? resolve(data, lang, names) : null);
+        setLoadError(Boolean(error));
         setLoading(false);
       });
+    return () => { active = false; };
   }, [advisoryId, lang, plots]);
 
   async function sendFeedback(helpful: boolean) {
-    if (!user || !advisory) return;
-    setFeedback(helpful ? 'up' : 'down');
-    await supabase.from('advisory_feedback').insert({
+    if (!user || !advisory || saving || feedback) return;
+    setSaving(true);
+    setSaveError(false);
+    const { error } = await supabase.from('advisory_feedback').insert({
       advisory_id: advisory.id,
       farmer_id: user.id,
       is_helpful: helpful,
     });
+    setSaving(false);
+    if (error) setSaveError(true);
+    else setFeedback(helpful ? 'up' : 'down');
   }
 
   if (loading) {
@@ -58,7 +73,7 @@ export default function AIRecommendation() {
   if (!advisory) {
     return (
       <Screen title="AI Recommendation" back={() => navigate(-1)}>
-        <EmptyState title="Advisory not found." hint="It may have expired or been superseded." />
+        <EmptyState title={loadError ? t('common.errorGeneric') : 'Advisory not found.'} />
       </Screen>
     );
   }
@@ -171,6 +186,8 @@ export default function AIRecommendation() {
         <span className="flex gap-2">
           <button
             onClick={() => void sendFeedback(true)}
+            aria-label="Helpful"
+            disabled={saving || feedback !== null}
             aria-pressed={feedback === 'up'}
             className={[
               'flex h-11 w-11 items-center justify-center rounded-card border',
@@ -179,6 +196,8 @@ export default function AIRecommendation() {
           >👍</button>
           <button
             onClick={() => void sendFeedback(false)}
+            aria-label="Unhelpful"
+            disabled={saving || feedback !== null}
             aria-pressed={feedback === 'down'}
             className={[
               'flex h-11 w-11 items-center justify-center rounded-card border',
@@ -188,12 +207,22 @@ export default function AIRecommendation() {
         </span>
       </div>
 
+      {saveError && <p role="alert" className="mt-3 text-danger">{t('common.errorGeneric')}</p>}
       <button
         onClick={async () => {
-          if (!user) return;
-          await recordAction(advisory.id, user.id, 'COMPLETED');
-          navigate('/today');
+          if (!user || saving) return;
+          setSaving(true);
+          setSaveError(false);
+          try {
+            await recordAction(advisory.id, user.id, 'COMPLETED');
+            navigate('/today');
+          } catch {
+            setSaveError(true);
+          } finally {
+            setSaving(false);
+          }
         }}
+        disabled={saving}
         className="btn-primary mt-4"
       >
         {t('today.markDone')}

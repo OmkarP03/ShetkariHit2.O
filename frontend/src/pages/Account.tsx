@@ -1,14 +1,19 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
+import { useI18n } from '@/i18n';
 import { useAuth } from '@/context/AuthContext';
 import { useFarm } from '@/context/FarmContext';
 import ImagePicker from '@/components/ImagePicker';
 import LanguageToggle from '@/components/LanguageToggle';
+import PhoneOtpForm from '@/components/PhoneOtpForm';
 import { fromE164 } from '@/services/validation';
 
 export default function Account() {
   const { profile, user, signOut, refreshProfile } = useAuth();
-  const { farm, plots } = useFarm();
+  const { farm, plots, error: farmError, loading, reload } = useFarm();
+  const { t } = useI18n();
+  const [signOutError, setSignOutError] = useState(false);
   const navigate = useNavigate();
   const values = [profile?.first_name, profile?.mobile, profile?.village, profile?.taluka, profile?.district, farm?.total_area_acres];
   const completion = Math.round((values.filter(Boolean).length / values.length) * 100);
@@ -38,18 +43,40 @@ export default function Account() {
       </section>
 
       <section className="profile-section">
-        <div className="profile-section-head"><div><p>Farm and crop</p><h2>Production profile</h2></div><button onClick={() => navigate(farm ? '/setup/plot' : '/setup/farm')}>{farm ? 'Add crop' : 'Add farm'}</button></div>
+        <div className="profile-section-head">
+          <div><h2>{t('workspace.field')}</h2></div>
+          {!loading && !farmError && <button onClick={() => navigate(farm ? '/setup/plot' : '/setup/farm')}>
+            {t(farm ? 'onboarding.plotTitle' : 'onboarding.farmTitle')}
+          </button>}
+        </div>
+        {farmError && <p role="alert" className="mt-3 text-danger">{farmError} <button onClick={() => void reload()}>{t('common.retry')}</button></p>}
         <div className="profile-stats">
           <div><small>Total land</small><strong>{farm?.total_area_acres ? `${farm.total_area_acres} acres` : 'Not set'}</strong></div>
           <div><small>Active plots</small><strong>{plots.length}</strong></div>
           <div><small>Irrigation</small><strong>{farm?.irrigation_type || 'Not set'}</strong></div>
         </div>
         {!farm && <p className="optional-note">Farm details are optional for price prediction, but they improve scheme eligibility matching.</p>}
+        <div className="mt-4 flex flex-wrap gap-4">
+          <Link className="detail-link" to="/field">{t('workspace.field')}</Link>
+          <Link className="detail-link" to="/crop">{t('askPage.advisories')}</Link>
+          <Link className="detail-link" to="/ask">{t('nav.ask')}</Link>
+        </div>
       </section>
 
       <section className="profile-section preferences-row"><div><p>App language</p><span>Marathi or English</span></div><LanguageToggle /></section>
 
-      <button className="logout-button" onClick={() => void signOut()}><LogoutIcon />Log out</button>
+      {user && <section className="profile-section" aria-labelledby="account-phone-title">
+        <div className="profile-section-head"><div><h2 id="account-phone-title">{t('phoneOtp.accountTitle')}</h2></div></div>
+        {user.phone && user.phone_confirmed_at
+          ? <p className="mt-3 text-sm text-leaf" role="status">{t('phoneOtp.linked')}</p>
+          : <div className="mt-3 max-w-md"><PhoneOtpForm key={user.id} mode="link" initialNumber={profile?.mobile ?? ''} /></div>}
+      </section>}
+
+      {signOutError && <p role="alert" className="mt-4 text-danger">{t('common.errorGeneric')}</p>}
+      <button className="logout-button" onClick={() => {
+        setSignOutError(false);
+        void signOut().then(() => navigate('/today', { replace: true })).catch(() => setSignOutError(true));
+      }}><LogoutIcon />Log out</button>
     </div>
   );
 }

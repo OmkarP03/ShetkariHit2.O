@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'ShetkariHit',
         short_name: 'ShetkariHit',
         description: 'Cotton price forecasts and farmer scheme matching',
-        theme_color: '#187A47',
-        background_color: '#F4F8F5',
+        theme_color: '#0E2A20',
+        background_color: '#F6F6EF',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -23,15 +23,10 @@ export default defineConfig({
         ]
       },
       workbox: {
-        runtimeCaching: [{
-          urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
-          handler: 'NetworkFirst',
-          options: {
-            cacheName: 'sh-api',
-            expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 7 },
-            cacheableResponse: { statuses: [0, 200] }
-          }
-        }]
+        globPatterns: ['**/*.{js,css,html}', 'hero.jpg', 'models/cotton/*.{csv,json}'],
+        globIgnores: ['**/legacy-cache-cleanup.js'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        importScripts: ['legacy-cache-cleanup.js'],
       }
     })
   ],

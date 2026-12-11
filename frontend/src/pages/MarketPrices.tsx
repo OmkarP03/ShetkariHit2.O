@@ -1,147 +1,99 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useI18n } from '@/i18n';
-import { useAuth } from '@/context/AuthContext';
-import { useFarm } from '@/context/FarmContext';
-import { supabase } from '@/services/supabase';
-import { Delta, EmptyState, Screen, Skeleton, Tabs, formatAgo } from '@/components/ui';
-import type { Tables } from '@/types/database';
+import Icon from '@/components/WorkspaceIcon';
+import { cottonCatalog, cottonPriceSource, cottonSeriesId, OFFICIAL_COTTON_SOURCE, type CottonSeries } from '@/services/cottonForecast';
 
-type Price = Tables<'market_prices'>;
-
-const TABS = ['Crops', 'Trending', 'Favourites'];
+const PAGE_SIZE = 15;
 
 export default function MarketPrices() {
-  const { t } = useI18n();
-  const { profile } = useAuth();
-  const { farm, plots } = useFarm();
-  const navigate = useNavigate();
-
-  const [tab, setTab] = useState(TABS[0]);
-  const [rows, setRows] = useState<Price[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const district = profile?.district ?? farm?.district ?? null;
-  const myCrops = useMemo(
-    () => plots.map((p) => p.crop?.crop_name).filter(Boolean) as string[],
-    [plots],
-  );
+  const { lang, t } = useI18n();
+  const [rows, setRows] = useState<CottonSeries[]>();
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [district, setDistrict] = useState('');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
-    let q = supabase.from('market_prices').select('*');
-    if (district) q = q.eq('district', district);
-    q.order('price_date', { ascending: false }).limit(60)
-      .then(({ data }) => { setRows(data ?? []); setLoading(false); });
-  }, [district]);
+    let active = true;
+    cottonCatalog().then(({ series }) => {
+      if (active) setRows(series);
+    }).catch(() => {
+      if (active) setError(true);
+    });
+    return () => { active = false; };
+  }, [retry]);
 
-  // One row per crop: the most recent price we hold.
-  const latest = useMemo(() => {
-    const byCrop = new Map<string, Price>();
-    for (const r of rows) {
-      const key = r.crop_name ?? '';
-      if (!byCrop.has(key)) byCrop.set(key, r);
-    }
-    let list = [...byCrop.values()];
-    if (tab === 'Favourites') list = list.filter((r) => myCrops.includes(r.crop_name ?? ''));
-    return list;
-  }, [rows, tab, myCrops]);
-
-  /** 7-day change for a crop, computed from rows we actually have.
-   *  Returns null when there is no earlier observation to compare against —
-   *  an unknown delta shows as an em dash, never as zero. */
-  function delta(crop: string | null): number | null {
-    const series = rows.filter((r) => r.crop_name === crop && r.modal_price !== null);
-    if (series.length < 2) return null;
-    const newest = series[0].modal_price!;
-    const prior = series[series.length - 1].modal_price!;
-    return Math.round(newest - prior);
-  }
+  const districts = [...new Set(rows?.map((row) => row.district))].sort();
+  const filtered = rows?.filter((row) => (!district || row.district === district)
+    && `${row.market} ${row.variety} ${row.district}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  const visible = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const locale = lang === 'mr' ? 'mr-IN' : 'en-IN';
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
 
   return (
-    <Screen title={t('market.title')} back={() => navigate(-1)}>
-      <p className="-mt-3 mb-4 flex items-center gap-1.5 text-body text-ink-muted">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z"
-            stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-          <circle cx="12" cy="10" r="2.5" stroke="currentColor" strokeWidth="1.8" />
-        </svg>
-        {district ? `${district} Mandi` : 'Location not set'}
+    <div className="page-shell">
+      <header className="workspace-title">
+        <div><h1>{t('workspace.market')}</h1><p>{t('directory.subtitle')}</p></div>
+        <div className="flex flex-wrap gap-3">
+          <Link className="detail-link" to="/market/charts">{t('charts.title')}<Icon name="chart" /></Link>
+          <a className="detail-link" href="https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi"
+            target="_blank" rel="noreferrer">{t('directory.official')}<Icon name="arrow" /></a>
+        </div>
+      </header>
+      <section className="white-card">
+        <div className="field-grid">
+          <label><span>{t('forecast.district')}</span>
+            <select value={district} onChange={(event) => { setDistrict(event.target.value); setPage(0); }}>
+              <option value="">{t('directory.allDistricts')}</option>
+              {districts.map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
+          <label><span>{t('directory.search')}</span>
+            <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
+          </label>
+        </div>
+      </section>
+      <p className="mt-3 text-sm text-ink-muted">{t('directory.coverage')}{' '}
+        <a className="detail-link" href={OFFICIAL_COTTON_SOURCE} target="_blank" rel="noreferrer">{t('directory.officialReport')}</a>
       </p>
-
-      <Tabs tabs={TABS} active={tab} onChange={setTab} />
-
-      <div className="mt-4">
-        {loading && <Skeleton className="h-64" />}
-
-        {!loading && latest.length === 0 && (
-          <EmptyState
-            title="No market prices yet."
-            hint={
-              tab === 'Favourites'
-                ? 'No prices for your crops yet.'
-                : 'Prices appear once a market data source is connected. Nothing here is estimated.'
-            }
-          />
-        )}
-
-        {!loading && latest.length > 0 && (
-          <div className="card divide-y divide-hairline p-0">
-            {latest.map((p) => (
-              <div key={p.id} className="flex items-center gap-3 p-4">
-                <span className="text-2xl" aria-hidden="true">{cropEmoji(p.crop_name)}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium">{p.crop_name}</span>
-                  <span className="block text-body text-ink-muted">
-                    ₹{p.modal_price?.toLocaleString('en-IN') ?? '—'}
-                    <span className="text-ink-faint"> {t('market.perQuintal')}</span>
-                  </span>
-                </span>
-                <span className="text-right">
-                  <Delta value={delta(p.crop_name)} />
-                  <span className="mt-0.5 block text-sm text-ink-faint">
-                    {p.price_date
-                      ? new Date(p.price_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-                      : '—'}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {rows[0] && (
-        <p className="mt-4 text-center text-sm text-ink-faint">
-          {formatAgo(rows[0].fetched_at, t)}
-        </p>
-      )}
-
-      {/* §29: the highest price is not the best market. Net return needs
-          transport and commission, and there is no markets/transport_costs
-          table yet — so this screen does not pretend to rank markets. */}
-      <div className="card mt-6 border-dashed">
-        <p className="text-body text-ink-muted">
-          Market comparison and net return need transport and commission costs,
-          which have no table in the database yet. Until then this screen shows
-          observed prices only — it will not tell you which mandi pays best.
-        </p>
-      </div>
-
-      <div className="h-6" />
-    </Screen>
+      {error && <section className="notice-card error-notice" role="alert">
+        <p>{t('dashboard.dataError')}</p>
+        <button className="detail-link mt-3" onClick={() => { setError(false); setRetry(retry + 1); }}>{t('forecast.retry')}</button>
+      </section>}
+      {!rows && !error && <p className="mt-4" role="status">{t('common.loading')}</p>}
+      {rows && !visible.length && <p className="empty-panel mt-4">{t('directory.noMatches')}</p>}
+      {!!visible.length && <section className="market-directory">
+        <table>
+          <caption className="sr-only">{t('directory.subtitle')}</caption>
+          <thead><tr>
+            <th scope="col">{t('forecast.marketVariety')}</th><th scope="col">{t('directory.price')}</th>
+            <th scope="col">{t('dashboard.observed')}</th><th scope="col" className="sr-only">{t('forecast.title')}</th>
+          </tr></thead>
+          <tbody>{visible.map((row) => {
+            const source = cottonPriceSource(row.latestSource);
+            return <tr key={cottonSeriesId(row)}>
+            <td><strong>{row.market}</strong><small>{row.district} · {row.variety}</small></td>
+            <td className="market-table-price">₹{row.latestPrice.toLocaleString(locale)}<small>{t('dashboard.unit')}</small></td>
+            <td><time dateTime={row.latestDate}>{date.format(new Date(row.latestDate + 'T00:00:00Z'))}</time>
+              {source.url && <small><a href={source.url} target="_blank" rel="noreferrer">
+                {row.latestSource === 'official' ? t('directory.officialReport') : source.label}
+              </a></small>}
+            </td>
+            <td>{row.observations > 1 && <Link className="detail-link" aria-label={`${t('directory.estimate')} · ${row.market} · ${row.variety}`}
+              to={`/prices?${new URLSearchParams({ series: cottonSeriesId(row) })}`}>
+              {t('directory.estimate')}<Icon name="arrow" />
+            </Link>}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+        <div className="market-pagination">
+          <button disabled={page === 0} onClick={() => setPage(page - 1)}>{t('common.back')}</button>
+          <span aria-live="polite">{page * PAGE_SIZE + 1}–{page * PAGE_SIZE + visible.length} / {filtered.length}</span>
+          <button disabled={(page + 1) * PAGE_SIZE >= filtered.length} onClick={() => setPage(page + 1)}>{t('common.next')}</button>
+        </div>
+      </section>}
+    </div>
   );
-}
-
-function cropEmoji(name: string | null): string {
-  const n = (name ?? '').toLowerCase();
-  if (n.includes('onion')) return '🧅';
-  if (n.includes('cotton')) return '🌿';
-  if (n.includes('soy')) return '🫘';
-  if (n.includes('wheat')) return '🌾';
-  if (n.includes('tur') || n.includes('arhar')) return '🫛';
-  if (n.includes('pomegranate')) return '🍎';
-  if (n.includes('orange')) return '🍊';
-  if (n.includes('grape')) return '🍇';
-  if (n.includes('tomato')) return '🍅';
-  return '🌱';
 }

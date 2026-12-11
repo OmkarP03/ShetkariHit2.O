@@ -41,7 +41,11 @@ export function resolve(
 }
 
 function rank(a: ResolvedAdvisory, b: ResolvedAdvisory): number {
-  const byPriority = PRIORITY.indexOf(a.priority) - PRIORITY.indexOf(b.priority);
+  const priority = (value: Priority) => {
+    const index = PRIORITY.indexOf(value);
+    return index < 0 ? PRIORITY.length : index;
+  };
+  const byPriority = priority(a.priority) - priority(b.priority);
   if (byPriority !== 0) return byPriority;
   return (b.confidence ?? 0) - (a.confidence ?? 0);
 }

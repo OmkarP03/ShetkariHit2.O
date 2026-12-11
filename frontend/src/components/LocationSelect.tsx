@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { supabase } from '@/services/supabase';
 import { useI18n } from '@/i18n';
 
@@ -41,54 +41,66 @@ export default function LocationSelect({
   required?: boolean;
 }) {
   const { t, lang } = useI18n();
+  const villageId = useId();
   const [districts, setDistricts] = useState<Row[]>([]);
-  const [talukas, setTalukas] = useState<Row[]>([]);
-  const [villages, setVillages] = useState<Row[]>([]);
+  const [talukaResult, setTalukaResult] = useState<{ parent: number; rows: Row[] }>();
+  const [villageResult, setVillageResult] = useState<{ parent: number; rows: Row[] }>();
   const [villageQuery, setVillageQuery] = useState(value.village);
   // null = still checking. We deliberately do NOT render the free-text
   // fallback while null: if the list arrives after the farmer has typed, the
   // input would be replaced by a <select> and their answer silently lost.
   const [seeded, setSeeded] = useState<boolean | null>(null);
-  const [loadingVillages, setLoadingVillages] = useState(false);
+  const talukas = talukaResult?.parent === value.districtCode ? talukaResult.rows : undefined;
+  const villages = villageResult?.parent === value.talukaCode ? villageResult.rows : undefined;
+  const loadingVillages = Boolean(value.talukaCode && !villages);
+  const useTalukaList = seeded && (!value.districtCode || talukas === undefined || talukas.length > 0);
 
   const label = (r: Row) => (lang === 'mr' && r.name_local ? r.name_local : r.name);
 
   // Districts of Maharashtra (state code 27).
   useEffect(() => {
+    let active = true;
     supabase.from('locations')
       .select('lgd_code, name, name_local')
       .eq('level', 'DISTRICT').eq('state_code', 27)
       .order('name')
       .then(({ data, error }) => {
+        if (!active) return;
         setDistricts(data ?? []);
         setSeeded(!error && (data?.length ?? 0) > 0);
       });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (!value.districtCode) { setTalukas([]); return; }
+    const code = value.districtCode;
+    if (!code) return;
+    let active = true;
     supabase.from('locations')
       .select('lgd_code, name, name_local')
-      .eq('level', 'SUBDISTRICT').eq('parent_code', value.districtCode)
+      .eq('level', 'SUBDISTRICT').eq('parent_code', code)
       .order('name')
-      .then(({ data }) => setTalukas(data ?? []));
+      .then(({ data }) => { if (active) setTalukaResult({ parent: code, rows: data ?? [] }); });
+    return () => { active = false; };
   }, [value.districtCode]);
 
   useEffect(() => {
-    if (!value.talukaCode) { setVillages([]); return; }
-    setLoadingVillages(true);
+    const code = value.talukaCode;
+    if (!code) return;
+    let active = true;
     supabase.from('locations')
       .select('lgd_code, name, name_local')
-      .eq('level', 'VILLAGE').eq('parent_code', value.talukaCode)
+      .eq('level', 'VILLAGE').eq('parent_code', code)
       .order('name').limit(1000)
-      .then(({ data }) => { setVillages(data ?? []); setLoadingVillages(false); });
+      .then(({ data }) => { if (active) setVillageResult({ parent: code, rows: data ?? [] }); });
+    return () => { active = false; };
   }, [value.talukaCode]);
 
   const filtered = villageQuery.trim()
-    ? villages.filter((v) =>
+    ? (villages ?? []).filter((v) =>
         v.name.toLowerCase().includes(villageQuery.toLowerCase())
         || (v.name_local ?? '').includes(villageQuery))
-    : villages;
+    : (villages ?? []);
 
   const star = required ? <span className="text-danger"> *</span> : null;
 
@@ -153,15 +165,15 @@ export default function LocationSelect({
 
       <label className="block">
         <span className="mb-1.5 block text-body text-ink-muted">{t('auth.taluka')}{star}</span>
-        {seeded ? (
+        {useTalukaList ? (
           <select
             className="field appearance-none disabled:opacity-50"
             required={required}
-            disabled={!value.districtCode}
+            disabled={!talukas}
             value={value.talukaCode ?? ''}
             onChange={(e) => {
               const code = e.target.value ? Number(e.target.value) : null;
-              const row = talukas.find((x) => x.lgd_code === code);
+              const row = talukas?.find((x) => x.lgd_code === code);
               setVillageQuery('');
               onChange({
                 ...value,
@@ -171,9 +183,9 @@ export default function LocationSelect({
             }}
           >
             <option value="" className="bg-raised">
-              {value.districtCode ? 'Select taluka' : 'Choose a district first'}
+              {talukas ? 'Select taluka' : value.districtCode ? t('common.loading') : 'Choose a district first'}
             </option>
-            {talukas.map((x) => (
+            {talukas?.map((x) => (
               <option key={x.lgd_code} value={x.lgd_code} className="bg-raised">{label(x)}</option>
             ))}
           </select>
@@ -184,13 +196,14 @@ export default function LocationSelect({
       </label>
 
       <div>
-        <label className="mb-1.5 block text-body text-ink-muted">
+        <label htmlFor={villageId} className="mb-1.5 block text-body text-ink-muted">
           {t('auth.village')}{star}
         </label>
 
-        {seeded ? (
+        {useTalukaList ? (
           <>
             <input
+              id={villageId}
               className="field disabled:opacity-50"
               disabled={!value.talukaCode}
               required={required}
@@ -208,7 +221,7 @@ export default function LocationSelect({
               <p className="mt-1 text-sm text-ink-faint">Loading villages…</p>
             )}
 
-            {value.talukaCode && !value.villageCode && villageQuery.length > 0 && (
+            {value.talukaCode && !loadingVillages && !value.villageCode && villageQuery.length > 0 && (
               <ul className="mt-2 max-h-56 overflow-y-auto rounded-card border border-hairline bg-surface">
                 {filtered.slice(0, 60).map((v) => (
                   <li key={v.lgd_code}>
@@ -240,7 +253,7 @@ export default function LocationSelect({
             )}
           </>
         ) : (
-          <input className="field" required={required} value={value.village}
+          <input id={villageId} className="field" required={required} value={value.village}
             onChange={(e) => onChange({ ...value, village: e.target.value })} />
         )}
       </div>

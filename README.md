@@ -1,158 +1,79 @@
-# ShetkariHit
+# ShetkariHit Cotton
 
-> One decision for a better crop.
+ShetkariHit helps farmers in Maharashtra compare cotton prices, explore price estimates, check weather and find government scheme portals. The public tools open in Marathi by default and can be switched to English.
 
-A farmer decision platform for Maharashtra — weather, soil, crop health, market
-and government schemes resolved into a single clear action per plot, per day,
-in Marathi.
+## Run locally
 
-**This is a work in progress, not a finished product.** What runs today is
-listed below, honestly. See `docs/architecture.md` for the full design.
+Use Node.js 20 or later. From the project root:
 
----
-
-## Status
-
-| Phase | What | State |
-|---|---|---|
-| 0 | RLS policies + security hardening | **written, not applied** |
-| 1 | Scaffold, dark design system, i18n (mr/en), PWA | done |
-| 2 | Auth, profile, farm, multi-plot, crop cycle | done |
-| 3 | Reference + demo seed data | not started |
-| 4 | Weather / soil ingestion | not started |
-| 5 | Advisory engine, Today screen wiring | UI done, engine not started |
-| 6 | What-if simulation | not started |
-| 7 | Market intelligence, net return | needs a `markets` table |
-| 8 | Crop Doctor (photo + voice) | not started |
-| 9 | Ask (grounded LLM) | mic wired, answers not connected |
-| 10 | Schemes matching | reads real rows; table is empty |
-| 11 | Offline sync, analytics, harvest → sale → profit | not started |
-
-The Today screen renders advisories correctly but **there are none in the
-database yet**, so it shows its empty state. That is the engine's absence, not
-a bug.
-
----
-
-## Setup
-
-### 1. Apply the database migration
-
-```bash
-# Supabase SQL Editor → paste and run:
-supabase/migrations/001_rls_and_security.sql
-```
-
-**Nothing works before this.** 31 tables currently have RLS enabled with zero
-policies, which means queries against them return an empty array rather than an
-error — the app will look like it is working and show you nothing.
-
-### 2. Frontend
-
-```bash
+```powershell
 cd frontend
-cp .env.example .env.local     # fill in VITE_SUPABASE_ANON_KEY
-npm install
-npm run dev                    # http://localhost:5173
+npm ci
+npm run dev
 ```
 
-Get the anon key from Supabase → Project Settings → API. It is safe in the
-client; RLS is what protects the data.
+Open [ShetkariHit](http://localhost:5173). The dashboard, bundled cotton archive, historical forecast, weather and official scheme links work as public tools.
 
-**Never put the service_role key in `/frontend`.** It bypasses RLS entirely.
-It belongs only in Edge Function secrets.
+## Data and services
 
-### 3. Build
-
-```bash
-npm run build     # → dist/, ~125 KB gzipped
-npm run preview
-```
-
----
-
-## Environment
-
-| Variable | Where | Notes |
+| Feature | Source | Setup |
 |---|---|---|
-| `VITE_SUPABASE_URL` | frontend `.env.local` | public |
-| `VITE_SUPABASE_ANON_KEY` | frontend `.env.local` | public; RLS enforces access |
-| `WEATHER_API_KEY` | Edge Function secret | absent → mock provider, labelled "Demo data" |
-| `MARKET_API_KEY` | Edge Function secret | absent → mock provider |
-| `LLM_API_KEY` | Edge Function secret | absent → Ask returns nothing rather than inventing |
+| Cotton market directory | Bundled archive of verified observations | Included. Every quote shows its observation date. |
+| Cotton forecast | Browser-based 1-, 7- and 30-day statistical model | Included. A current estimate needs a market-and-variety observation within 30 days. |
+| Weather | [Open-Meteo](https://open-meteo.com/en/docs) | Free for non-commercial use without a key. Choose a city or explicitly request the browser's location. |
+| Scheme portals | [PM-KISAN](https://pmkisan.gov.in/) and [MahaDBT Farmer](https://mahadbt.maharashtra.gov.in/Farmer) | Included. These portals publish current eligibility and application information. |
+| Updated mandi data | [AGMARKNET on data.gov.in](https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070) | A data.gov.in key is required for the optional operator fetch command. Reports are staged for review. |
+| Accounts, farms, plots, saved advisories and scheme matches | Existing Supabase project | Requires a reachable Supabase project and the migrations below. |
 
-The app runs without any of the optional keys. Every mocked value is labelled
-in the interface; nothing is passed off as a real reading.
+The Ask screen routes English or Marathi questions to the appropriate data source and reads saved advisory records for the selected field. Voice transcription depends on browser support. Scheduled ingestion, a crop diagnosis engine, automatic advisory generation, and a soybean forecast are outside the current release.
 
----
+Open **Compare mandis** from the market tools navigation to compare two markets quoting the same cotton variety. The page shows the date of each quote, an estimate based on your transport and commission costs, and dated market history with an Excel-compatible CSV download. The comparison works without an account.
 
-## What is real and what is not
+Open **Market charts** to select a district, APMC, cotton variety and date range. The page requests dated AGMARKNET prices through India API for the overlapping recent 30-day window and fills available gaps from saved AGMARKNET reports. The line and bar charts show modal prices in rupees per quintal. The pie chart shows the share of reports in each price band. Open the record table to see each observation and its source.
 
-**Real:** the database schema (40 tables, inspected live), auth and the signup
-trigger, the ownership hierarchy, crop categories and languages (8 and 3 rows),
-all RLS policies in migration 001, the type definitions (generated from the
-live schema).
+Open **Cotton lots and offers** from the market tools navigation to publish a lot or offer a price for an entire open lot. Sellers can accept one offer or decline it. Buyers can withdraw pending offers. Sign-in and Supabase migration 003 are required. Accepting an offer records the parties' decision in the app. Settlement is arranged separately.
 
-**Not built yet:** every advisory. There is no engine, so there is no advice.
-The UI that displays advice is finished and typed against the real table.
+From **Cotton lots and offers**, open **Buyer demand and orders**. Buyers can post a minimum and maximum lot size and a price ceiling, with optional district, variety and grade filters. Matching compares open, whole cotton lots against those criteria and excludes a user's own listings. Sellers can check matching buyer demand for their open lots. Buyers can open a matched listing and use the existing offer form. Accepted offers are visible to both parties under **Orders**, with the quantity, accepted price and offer reference. Buyer requests and matching require migration 004. Orders use the accepted offers already recorded by migration 003.
 
-**Deliberately not faked:** the Ask screen does not answer. Schemes shows an
-empty state. Neither invents content — for irrigation timing, pesticide dosage
-or government benefits, a plausible wrong answer is worse than none.
+### Connect the existing Supabase project
 
----
+1. Copy `frontend/.env.example` to `frontend/.env.local`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` with the project URL and public key. Keep the service role key out of the frontend.
+2. Apply any pending migrations in `supabase/migrations` in numeric order. Migration 002 adds the atomic plot-and-crop operation. Migration 003 adds cotton lots and offers with seller and buyer permissions. Migration 004 adds buyer requests and two-way cotton lot matching. The earlier migrations assume the existing ShetkariHit tables and profile trigger.
+3. Configure the Auth site URL and allowed redirects for `/today` and `/reset-password` on the deployed origin and any authorized development origin. Google requires an enabled OAuth provider. Mobile password recovery requires a configured SMS provider and a verified phone identity in Supabase Auth.
+4. Seed active crop categories for plot creation. The scheme directory and advisory screens use records from this database when available.
 
-## Architecture in one paragraph
+### Phone OTP sign-in
 
-React + TypeScript PWA talking straight to Supabase with the anon key, with
-row-level security doing the access control. No API server: the database
-already provides what a FastAPI layer would have to re-implement, and putting
-a service-role key behind an API would move every security decision out of the
-database and into hand-written code. Engines that need server-side execution
-(advisory generation, ingestion, LLM calls) run as Edge Functions with the
-service role. The client reads advisories; it never writes them.
+In Supabase, open **Authentication → Sign In / Providers → Phone**, enable the provider and phone confirmation, then configure a supported SMS provider. Sign in with email or Google once, open **My Account → Phone sign-in**, and verify your Indian mobile number. On future visits, choose **Phone OTP** on the login page. The phone flow uses the existing account and its farm data.
 
----
+For a test project, [Supabase test phone numbers](https://supabase.com/docs/guides/auth/testing-auth-flows#test-phone-sign-in-with-test-numbers) can use a fixed code without sending an SMS. Supabase requires a configured provider even for this test option. Use dedicated test accounts. Real delivery needs a provider account and is subject to its pricing. Keep all provider credentials in Supabase.
 
-## Things worth knowing before you continue
+## Cotton model verification
 
-1. **`rls_auto_enable()` is an event trigger** that enables RLS on every new
-   table in `public`. Ship policies in the same migration as any new table, or
-   it will silently return nothing.
+The shipped archive contains **25,261 observations through 2 October 2026**. The forecast page offers a historical reconstruction when a selected market has no recent prices. For refresh and publishing commands, see [daily forecasting](models/cotton/daily_forecasting/README.md).
 
-2. **`farmer_advisories` has no CHECK constraints.** `status`, `priority` and
-   `advisory_type` accept any string. The vocabulary lives in
-   `frontend/src/types/advisory.ts` and the engine must mirror it exactly.
+The India API feed can lag behind the [official AGMARKNET report](https://agmarknet.gov.in/). The frontend also bundles observations checked against that report in `frontend/src/services/agmarknetReportCorrections.json`. The APMC Akhadabalapur entries for 9 and 10 December 2026 come from the official report screenshot supplied for this fix. These entries stay separate from the refreshable feed and model training files.
 
-3. **Confidence is 0–100, not 0–1.** Both `confidence_score` and `ai_confidence`
-   are range-checked in the database. Scale model probabilities before storing.
+| Horizon | Bundled validation MAPE | Independent final 120-day audit MAPE | Audit last-price baseline |
+|---|---:|---:|---:|
+| 1 day | 1.23% | 1.98% | 1.98% |
+| 7 days | 2.09% | 3.08% | 3.08% |
+| 30 days | 4.64% | 3.34% | 4.12% |
 
-4. **`farms` has `primary_water_source`, not `water_source`.** (`farm_plots`
-   does have `water_source`.) This already caused one compile error.
+The bundled validation window was used to choose the model strategies. The separate audit trains before the holdout and tests on the last 120 days of the archive. The 30-day holdout has 29 matched outcomes. Observed coverage for the nominal 80% ranges was 76%, 75%, and 97% across the three horizons. Price ranges express uncertainty and actual outcomes may fall outside them.
 
-5. **The database is in `ap-southeast-2` (Sydney).** Every query from
-   Maharashtra crosses the Indian Ocean. Supabase cannot move a project's
-   region in place — worth fixing before real farmers use it.
+The legacy monthly XGBoost workbook reports 5.57% MAPE and negative R². It uses historical price aggregates that include the target rows during training and same-month covariates that may arrive after a real forecast date. That experiment is archived under `models/cotton/Model_Training`. The app runs the daily JSON model.
 
-6. **Marathi voice support is inconsistent** across browsers. The voice service
-   is abstracted so a better provider drops in, and the UI falls back to typing
-   with a visible message rather than failing silently.
+## Verify and build
 
----
-
-## Layout
-
+```powershell
+cd frontend
+npm test
+npm run build
+cd ../models/cotton/daily_forecasting
+npm test
+npm run verify -- --frontend
+npm run audit
 ```
-shetkarihit/
-  docs/architecture.md          design, schema mapping, decision loop
-  supabase/migrations/          001_rls_and_security.sql
-  frontend/
-    src/
-      components/               AdvisoryCard, PlotSelector, LanguageToggle
-      context/                  AuthContext, FarmContext
-      i18n/                     mr.json, en.json, provider
-      pages/                    Welcome, Login, Signup, SetupFarm, AddPlot,
-                                Today, Ask, Schemes, Account
-      services/                 supabase, advisories, voice
-      types/                    database.ts (generated), advisory.ts
-```
+
+The build output is `frontend/dist`. Configure production hosting to serve `index.html` for client-side routes. The PWA keeps the shell and the bundled public archive available after a successful initial load. Weather and private account data use the network.

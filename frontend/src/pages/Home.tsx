@@ -1,159 +1,152 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
-import { cottonCatalog, predictCotton, type CottonPrediction, type CottonSeries } from '@/services/cottonForecast';
-import { supabase } from '@/services/supabase';
+import { useI18n } from '@/i18n';
+import Icon from '@/components/WorkspaceIcon';
+import {
+  COTTON_REFRESH_MS, cottonCatalog, cottonSeriesId, isCurrentSeries, marketDate, rankDailyCottonPrices,
+  type CottonSeries,
+} from '@/services/cottonForecast';
 
-const SELECTION_KEY = 'shetkarihit.cotton-series';
+const tools = [
+  { to: '/market', icon: 'market', title: 'workspace.market', detail: 'dashboard.marketDetail' },
+  { to: '/weather', icon: 'weather', title: 'workspace.weather', detail: 'dashboard.weatherDetail' },
+  { to: '/schemes', icon: 'scheme', title: 'nav.schemes', detail: 'dashboard.schemesDetail' },
+] as const;
 
 export default function Home() {
-  const { profile } = useAuth();
-  const navigate = useNavigate();
-  const [prediction, setPrediction] = useState<CottonPrediction | null>(null);
-  const [selection, setSelection] = useState<CottonSeries | null>(null);
-  const [schemes, setSchemes] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const { user, profile } = useAuth();
+  const { lang, t } = useI18n();
+  const [catalog, setCatalog] = useState<CottonSeries[]>();
+  const [error, setError] = useState(false);
+  const [today, setToday] = useState(() => marketDate());
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const [{ series }, schemeResult] = await Promise.all([
-          cottonCatalog(),
-          supabase.from('government_schemes').select('id', { count: 'exact', head: true }).eq('is_active', true),
-        ]);
-        if (cancelled) return;
-        setSchemes(schemeResult.count ?? 0);
-        const stored = readStoredSelection();
-        const chosen = (stored && series.find((item) => id(item) === id(stored)))
-          || series.find((item) => item.district.toLowerCase() === profile?.district?.toLowerCase())
-          || series[0];
-        if (chosen) {
-          setSelection(chosen);
-          const values = await predictCotton(chosen);
-          if (!cancelled) setPrediction(values.find((item) => item.horizon_days === 7) ?? values[0]);
-        }
-      } catch {
-        // The full forecast screen explains stale or unavailable series in detail.
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+    let active = true;
+    function refresh() {
+      setToday(marketDate());
+      void cottonCatalog().then(({ series }) => {
+        if (!active) return;
+        setCatalog(series);
+        setError(false);
+      }).catch(() => {
+        if (active) setError(true);
+      });
     }
-    void load();
-    return () => { cancelled = true; };
-  }, [profile?.district]);
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') refresh();
+    }
+    refresh();
+    const timer = window.setInterval(refreshWhenVisible, COTTON_REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, []);
 
-  const firstName = profile?.first_name?.trim() || 'Farmer';
-  const change = prediction ? ((prediction.predicted_price / prediction.latest_price) - 1) * 100 : 0;
+  const locale = lang === 'mr' ? 'mr-IN' : 'en-IN';
+  const ranking = catalog && rankDailyCottonPrices(catalog, today);
+  const ranks = ranking?.count === 1 ? ['middle'] as const : ['highest', 'middle', 'lowest'] as const;
+  const latest = catalog?.find((item) => item.latestDate <= today);
+  const hasCurrentData = catalog?.some((item) => isCurrentSeries(item, today));
+  const number = (value: number) => value.toLocaleString(locale);
+  const date = (value: string) => new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium', timeZone: 'UTC',
+  }).format(new Date(value + 'T00:00:00Z'));
 
   return (
-    <div className="page-shell dashboard-page">
-      <div style={{
-        background: '#16a34a',
-        color: 'white',
-        textAlign: 'center',
-        padding: '12px',
-        borderRadius: '10px',
-        marginBottom: '16px',
-      }}>
-        🚀 CI/CD Deployment Test - Latest Update!
-      </div>
-      <header className="dashboard-topbar">
+    <div className="page-shell dashboard-workspace">
+      <header className="workspace-title">
         <div>
-          <p className="eyebrow">ShetkariHit</p>
-          <h1>Namaskar, {firstName}</h1>
-          <p>{profile?.district ? `${profile.district}, Maharashtra` : 'Your farm market companion'}</p>
+          <h1>{t('dashboard.title')}</h1>
+          <p>{profile?.first_name ? t('dashboard.greeting', { name: profile.first_name }) : t('dashboard.subtitle')}</p>
         </div>
-        <button className="profile-button" onClick={() => navigate('/account')} aria-label="Open profile">
-          {profile?.profile_image_url
-            ? <img src={profile.profile_image_url} alt="" />
-            : <span>{firstName.charAt(0).toUpperCase()}</span>}
-        </button>
+        <time dateTime={today}>{date(today)}</time>
       </header>
 
-      <section className="welcome-strip">
-        <div>
-          <p>Today’s focus</p>
-          <h2>Make a better cotton selling decision</h2>
-          <span>Check the estimate, its price range and data freshness before you choose a market.</span>
+      <div className="dashboard-grid">
+        <section className="market-hero">
+          <div className="market-hero-copy">
+            <span><Icon name="chart" />{t('dashboard.cotton')}</span>
+            <h2>{t('dashboard.heroTitle')}</h2>
+            <p>{t('dashboard.heroBody')}</p>
+            <Link to="/prices" className="hero-action">{t('dashboard.openForecast')}<Icon name="arrow" /></Link>
+          </div>
+        </section>
+
+        <section className="market-snapshot" aria-labelledby="snapshot-title">
+          <div className="snapshot-heading">
+            <span className="tool-icon"><Icon name="market" /></span>
+            <h2 id="snapshot-title">{t('dashboard.snapshot')}</h2>
+          </div>
+          {latest ? (
+            <>
+              <p className="snapshot-market">{latest.market} · {latest.variety}</p>
+              <p className="snapshot-price">₹{number(latest.latestPrice)} <small>{t('dashboard.unit')}</small></p>
+              <dl>
+                <div><dt>{t('dashboard.observed')}</dt><dd>{date(latest.latestDate)}</dd></div>
+                <div><dt>{t('dashboard.forecastStatus')}</dt>
+                  <dd><span className={hasCurrentData ? 'data-pill available' : 'data-pill'}>
+                    {t(hasCurrentData ? 'dashboard.available' : 'dashboard.historical')}
+                  </span></dd>
+                </div>
+              </dl>
+              <Link to="/market" className="detail-link">{t('dashboard.viewMarkets')}<Icon name="arrow" /></Link>
+            </>
+          ) : <p className="mt-5 text-sm text-ink-muted" role="status">{t(error ? 'dashboard.dataError' : 'common.loading')}</p>}
+        </section>
+      </div>
+
+      <section className="cotton-rankings" aria-labelledby="cotton-rankings-title">
+        <div className="cotton-rankings-heading">
+          <div>
+            <h2 id="cotton-rankings-title">{t('dashboard.rankingTitle')}</h2>
+            {ranking && <p>{t(ranking.date === today ? 'dashboard.rankingToday' : 'dashboard.rankingLatest', {
+              date: date(ranking.date), count: number(ranking.count),
+            })}</p>}
+          </div>
+          <Link to="/market" className="detail-link">{t('dashboard.viewMarkets')}<Icon name="arrow" /></Link>
         </div>
-        <button onClick={() => navigate('/prices')}style={{backgroundColor: '#16a34a',}}>Open forecast <ArrowIcon /></button>
+        {ranking ? <>
+          <div className="cotton-rankings-grid">
+            {ranks.map((rank) => {
+              const quote = ranking[rank];
+              return <article className="cotton-rank" key={rank}>
+                <h3>{t(ranking.count === 1 ? 'dashboard.rankSingle' : `dashboard.rank.${rank}`)}</h3>
+                <p className="cotton-rank-price">₹{number(quote.latestPrice)} <small>{t('dashboard.unit')}</small></p>
+                {quote.observations > 1
+                  ? <Link className="detail-link cotton-rank-market" to={`/prices?${new URLSearchParams({ series: cottonSeriesId(quote) })}`}>{quote.market}<Icon name="arrow" /></Link>
+                  : <p className="cotton-rank-market">{quote.market}</p>}
+                <p className="cotton-rank-detail">{quote.district} · {quote.variety}</p>
+              </article>;
+            })}
+          </div>
+          <p className="cotton-rank-note">{t('dashboard.rankingBasis')} {ranking.count % 2 === 0 && t('dashboard.rankingEven')}</p>
+        </> : <p className="cotton-rank-note" role="status">
+          {t(error ? 'dashboard.dataError' : catalog ? 'dashboard.rankingEmpty' : 'common.loading')}
+        </p>}
       </section>
 
-      <div className="dashboard-section-title">
-        <div><p>Price intelligence</p><h2>Your crops</h2></div>
-        <button onClick={() => navigate('/prices')}>View all</button>
-      </div>
-
-      <div className="crop-overview-grid">
-        <button className="crop-overview cotton-card" onClick={() => navigate('/prices')}>
-          <div className="outline-icon"><CottonIcon /></div>
-          <div><strong>Cotton</strong><span>Forecast available</span></div>
-          <ArrowIcon />
-        </button>
-        <button className="crop-overview soybean-card" onClick={() => navigate('/prices')}>
-          <div className="outline-icon"><BeanIcon /></div>
-          <div><strong>Soybean</strong><span>Coming soon</span></div>
-          <ArrowIcon />
-        </button>
-      </div>
-
-      {loading ? <div className="dashboard-forecast loading-card" /> : prediction ? (
-        <section className="dashboard-forecast" onClick={() => navigate('/prices')}>
-          <div className="dashboard-forecast-top">
-            <div>
-              <p>7-day cotton estimate</p>
-              <h2>{money(prediction.predicted_price)} <span>/ quintal</span></h2>
-            </div>
-            <span className={change >= 0 ? 'forecast-change up' : 'forecast-change down'}>
-              {change >= 0 ? '+' : ''}{change.toFixed(1)}%
-            </span>
-          </div>
-          <div className="mini-range"><span /></div>
-          <div className="dashboard-range"><span>{money(prediction.range_80_low)}</span><em>Typical range</em><span>{money(prediction.range_80_high)}</span></div>
-          <div className="dashboard-forecast-footer">
-            <span>{selection?.market} · {selection?.variety}</span>
-            <strong>{prediction.data_age_days === 0 ? 'Current data' : `${prediction.data_age_days} days old`}</strong>
-          </div>
-        </section>
-      ) : (
-        <section className="dashboard-unavailable">
-          <strong>Choose a market to start</strong>
-          <p>Open Prices and select a market with recent verified observations.</p>
-          <button onClick={() => navigate('/prices')}>Select market</button>
-        </section>
-      )}
-
-      <div className="dashboard-section-title">
-        <div><p>Benefits for you</p><h2>Government schemes</h2></div>
-        <button onClick={() => navigate('/schemes')}>View schemes</button>
-      </div>
-
-      <button className="scheme-summary" onClick={() => navigate('/schemes')}>
-        <div className="outline-icon"><DocumentIcon /></div>
-        <div>
-          <strong>{schemes ? `${schemes} verified schemes available` : 'Scheme matching is ready'}</strong>
-          <span>Review eligibility, required documents and official application links.</span>
+      <section className="workspace-tools" aria-labelledby="tools-title">
+        <h2 id="tools-title">{t('dashboard.tools')}</h2>
+        <div className="workspace-tool-grid">
+          {tools.map(({ to, icon, title, detail }) => (
+            <Link className="workspace-tool" key={to} to={to}>
+              <span className="tool-icon"><Icon name={icon} /></span>
+              <span><strong>{t(title)}</strong><small>{t(detail)}</small></span>
+              <Icon name="arrow" />
+            </Link>
+          ))}
         </div>
-        <ArrowIcon />
-      </button>
+      </section>
 
-      <section className="trust-note">
-        <ShieldIcon />
-        <p><strong>Clear about uncertainty</strong><span>Predictions are estimates. ShetkariHit always shows the data date, expected range and model error.</span></p>
+      <section className="field-callout">
+        <span className="tool-icon"><Icon name="field" /></span>
+        <div><h2>{t('workspace.field')}</h2><p>{t('dashboard.fieldDetail')}</p></div>
+        <Link className="detail-link" to="/field">{t(user ? 'dashboard.openField' : 'dashboard.signInField')}<Icon name="arrow" /></Link>
       </section>
     </div>
   );
 }
-
-function readStoredSelection(): CottonSeries | null {
-  try { return JSON.parse(localStorage.getItem(SELECTION_KEY) || 'null') as CottonSeries | null; } catch { return null; }
-}
-function id(item: Pick<CottonSeries, 'district' | 'market' | 'variety'>): string { return `${item.district}|${item.market}|${item.variety}`; }
-function money(value: number): string { return `₹${Math.round(value).toLocaleString('en-IN')}`; }
-
-function ArrowIcon() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>; }
-function CottonIcon() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-8M12 15l-4-3M12 16l4-3"/><path d="M12 12c-3 0-5-2-5-4a3 3 0 0 1 3-3c.5-2 3.5-2 4 0a3 3 0 0 1 3 3c0 2-2 4-5 4Z"/></svg>; }
-function BeanIcon() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19c-4-3-3-9 1-12 3-2 7-1 9-4 3 5 2 11-2 14-2 2-5 3-8 2Z"/><path d="M7 19c2-4 5-7 10-10"/></svg>; }
-function DocumentIcon() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>; }
-function ShieldIcon() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-5"/></svg>; }
