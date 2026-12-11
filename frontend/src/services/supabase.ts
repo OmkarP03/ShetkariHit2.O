@@ -4,6 +4,10 @@ import type { Database } from '@/types/database';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+export function authRedirectUrl(page: 'today' | 'reset-password') {
+  return new URL(`${import.meta.env.BASE_URL}${page}`, window.location.origin).href;
+}
+
 /**
  * Why this does not throw:
  *

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { supabase } from '@/services/supabase';
+import { authRedirectUrl, supabase } from '@/services/supabase';
 import { friendlyAuthError } from '@/services/validation';
 
 /**
@@ -24,7 +24,7 @@ export default function GoogleButton({ onError }: { onError: (m: string) => void
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/today`,
+        redirectTo: authRedirectUrl('today'),
         queryParams: { prompt: 'select_account' },
       },
     });

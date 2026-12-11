@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '@/i18n';
-import { supabase } from '@/services/supabase';
+import { authRedirectUrl, supabase } from '@/services/supabase';
 import { emailError, friendlyAuthError, mobileError, normalizeMobile, toE164 } from '@/services/validation';
 
 /**
@@ -30,7 +30,7 @@ export default function ForgotPassword() {
     setBusy(true); setError(null);
 
     const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: authRedirectUrl('reset-password'),
     });
     setBusy(false);
     if (err) { setError(friendlyAuthError(err.message)); return; }
@@ -67,7 +67,7 @@ export default function ForgotPassword() {
     });
     setBusy(false);
     if (err) { setError(friendlyAuthError(err.message)); return; }
-    window.location.href = '/reset-password';
+    window.location.href = authRedirectUrl('reset-password');
   }
 
   return (

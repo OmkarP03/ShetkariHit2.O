@@ -30,7 +30,7 @@ export default function AppShell() {
           {tabs.map(({ to, label, icon }) => (
             <NavLink key={to} to={to} end={to === '/market'}><Icon name={icon} /><span>{t(label)}</span></NavLink>
           ))}
-          {user && <NavLink to="/field"><Icon name="field" /><span>{t('workspace.field')}</span></NavLink>}
+          {user && <NavLink className="workspace-field-link" to="/field"><Icon name="field" /><span>{t('workspace.field')}</span></NavLink>}
         </nav>
         <nav className="workspace-market-tools" aria-label={t('compare.toolsNav')}>
           <NavLink to="/market/compare"><Icon name="chart" /><span>{t('compare.title')}</span></NavLink>

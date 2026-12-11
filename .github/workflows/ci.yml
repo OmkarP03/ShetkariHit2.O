@@ -52,16 +52,17 @@ jobs:
         run: npm run build
 
       - name: Configure AWS Credentials
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: aws
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != '' && vars.AWS_REGION != '' && vars.S3_BUCKET != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Deploy to Amazon S3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.aws.outcome == 'success'
         run: aws s3 sync frontend/dist/ s3://${{ vars.S3_BUCKET }}/ --delete
 
       - name: Invalidate CloudFront Cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.aws.outcome == 'success'
         run: aws cloudfront create-invalidation --distribution-id E2JEBZ474K4H2X --paths "/*"

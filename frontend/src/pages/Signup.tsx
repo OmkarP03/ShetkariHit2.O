@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '@/i18n';
-import { supabase } from '@/services/supabase';
+import { authRedirectUrl, supabase } from '@/services/supabase';
 import PasswordField from '@/components/PasswordField';
 import LocationSelect, { EMPTY_LOCATION, type LocationValue } from '@/components/LocationSelect';
 import GoogleButton from '@/components/GoogleButton';
@@ -50,7 +50,7 @@ export default function Signup() {
       email: form.email.trim(),
       password: form.password,
       options: {
-        emailRedirectTo: `${window.location.origin}/today`,
+        emailRedirectTo: authRedirectUrl('today'),
         data: {
           first_name: form.firstName.trim(),
           last_name: form.lastName.trim(),

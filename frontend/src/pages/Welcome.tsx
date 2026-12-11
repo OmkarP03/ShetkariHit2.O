@@ -23,7 +23,7 @@ export default function Welcome() {
       <div className="absolute inset-0">
         {!heroFailed ? (
           <img
-            src="/hero.jpg"
+            src={`${import.meta.env.BASE_URL}hero.jpg`}
             alt=""
             onError={() => setHeroFailed(true)}
             className="h-full w-full object-cover"

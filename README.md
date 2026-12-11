@@ -85,3 +85,11 @@ npm run audit
 ```
 
 The build output is `frontend/dist`. Configure production hosting to serve `index.html` for client-side routes. The PWA keeps the shell and the bundled public archive available after a successful initial load. Weather and private account data use the network.
+
+### Deploy ShetkariHit2.O
+
+The GitHub Pages workflow builds the web app and its verified forecast assets, then publishes them at [ShetkariHit2.O](https://omkarp03.github.io/ShetkariHit2.O/). In GitHub **Settings → Pages**, choose **GitHub Actions** as the source. Push to `main` or run **Deploy ShetkariHit to GitHub Pages** from the Actions tab.
+
+In the existing Supabase project's **Authentication → URL Configuration**, allow `https://omkarp03.github.io/ShetkariHit2.O/today` and `https://omkarp03.github.io/ShetkariHit2.O/reset-password`. Keep the existing allowed URLs for any other active deployments. Set the Site URL to the Pages address if this is the primary production site. The workflow uses the public Supabase configuration in `frontend/.env.example`. Keep the Gemini secret in the existing Supabase Edge Function environment.
+
+The web app reads recent prices when available. Follow the [documented review and publish steps](models/cotton/daily_forecasting/README.md#retrain-and-publish) to update the bundled model.

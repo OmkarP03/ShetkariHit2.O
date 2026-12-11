@@ -373,7 +373,7 @@
   }
   .workspace-sidebar nav { grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; gap: 2px; }
   .workspace-sidebar nav a { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 5px 2px; text-align: center; font-size: 10px; line-height: 1.22; }
-  .workspace-sidebar nav a[href="/field"] { display: none; }
+  .workspace-sidebar nav .workspace-field-link { display: none; }
   .workspace-sidebar nav svg { width: 19px; height: 19px; }
   .workspace-sidebar .workspace-market-tools {
     order: -1;
