@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  cottonCatalog, cottonHistoryCsv, cottonPriceHistory, cottonSeriesId, fetchCottonReportHistory,
+  compareCottonForecasts, cottonCatalog, cottonHistoryCsv, cottonPriceHistory, cottonSeriesId, fetchCottonReportHistory,
   isCurrentSeries, marketDate, predictCotton, rankDailyCottonPrices, type CottonSeries,
 } from './cottonForecast';
 import { answerPrice } from './priceAdvisor';
@@ -103,6 +103,33 @@ describe('cotton forecast browser integration', () => {
     expect(thirty.predicted_price).toBeGreaterThan(0);
     expect((await predictCotton(nanded, '2026-12-09'))[0].latest_price_date).toBe('2026-12-08');
     expect((await predictCotton(nanded, '2026-03-12'))[0]).toMatchObject({ anchor_only: false, latest_price: 7900 });
+  });
+
+  it('uses separate market and verified dataset prices and target dates for the same mandi', async () => {
+    const { series } = await cottonCatalog();
+    const item = series.find(({ market, variety }) => market === nanded.market && variety === nanded.variety)!;
+    const comparison = await compareCottonForecasts(item, '2026-12-10');
+    expect(comparison.market).toMatchObject({
+      status: 'ready', basis: { source: 'recent', date: '2026-12-10', modal_price: 9000 },
+    });
+    expect(comparison.archive).toMatchObject({
+      status: 'ready', basis: { source: 'archive', date: '2026-03-12', modal_price: 7900 },
+    });
+    if (comparison.market.status !== 'ready' || comparison.archive.status !== 'ready') throw new Error('Missing estimates');
+    expect(comparison.market.predictions[1]).toMatchObject({ horizon_days: 7, target_date: '2026-12-17', predicted_price: 9000 });
+    expect(comparison.archive.predictions[1]).toMatchObject({ horizon_days: 7, target_date: '2026-03-19', predicted_price: 7900 });
+  });
+
+  it('keeps the dataset estimate separate when a market report is missing or stale', async () => {
+    const { series } = await cottonCatalog();
+    const archiveOnly = series.find((item) => item.market === market.market)!;
+    const mixed = series.find((item) => item.market === nanded.market && item.variety === nanded.variety)!;
+    await expect(compareCottonForecasts(archiveOnly, '2026-10-21')).resolves.toMatchObject({
+      market: { status: 'insufficient' }, archive: { status: 'ready' },
+    });
+    await expect(compareCottonForecasts(mixed, '2027-01-10')).resolves.toMatchObject({
+      market: { status: 'stale', basis: { source: 'recent', date: '2026-12-10' } }, archive: { status: 'ready' },
+    });
   });
 
   it('uses dated observations in comparison history and leaves gaps for missing or conflicting reports', async () => {

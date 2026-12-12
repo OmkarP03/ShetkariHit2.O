@@ -274,10 +274,12 @@
   font-weight: 750;
 }
 .forecast-modes button[aria-pressed="true"] { border-color: #5c8a72; background: #e5f0e1; }
-.forecast-message { display: flex; align-items: flex-start; gap: 13px; margin-top: 16px; border: 1px solid #e7d7aa; border-radius: 14px; background: #fbf4e2; padding: 18px; }
-.forecast-message .tool-icon { background: #f1e6c9; color: #61491a; }
-.forecast-message h2 { font-size: 17px; font-weight: 780; }
-.forecast-message p { margin: 5px 0; color: #654f2b; font-size: 14px; }
+.forecast-comparison { display: grid; gap: 16px; margin-top: 16px; }
+.forecast-comparison h2 { font-size: 17px; font-weight: 780; }
+.forecast-message { margin-top: 16px; border: 1px solid #e7d7aa; border-radius: 14px; background: #fbf4e2; padding: 14px; color: #654f2b; font-size: 14px; }
+@media (min-width: 920px) {
+  .forecast-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .field-grid input[type="search"] { height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8faf6; }
 
 .market-directory { margin-top: 16px; overflow-x: auto; }

@@ -58,7 +58,7 @@ For a test project, [Supabase test phone numbers](https://supabase.com/docs/guid
 
 ## Cotton model verification
 
-The shipped archive contains **25,261 observations through 2 October 2026**. The forecast page offers a historical reconstruction when a selected market has no recent prices. For refresh and publishing commands, see [daily forecasting](models/cotton/daily_forecasting/README.md).
+The shipped archive contains **25,261 observations through 2 October 2026**. The forecast page compares a current estimate based on market reports with a historical reconstruction based on the last observation in the verified dataset for that market and variety. Each estimate shows its own data date and target date. For refresh and publishing commands, see [daily forecasting](models/cotton/daily_forecasting/README.md).
 
 The India API feed can lag behind the [official AGMARKNET report](https://agmarknet.gov.in/). The frontend also bundles observations checked against that report in `frontend/src/services/agmarknetReportCorrections.json`. The APMC Akhadabalapur entries for 9 and 10 December 2026 come from the official report screenshot supplied for this fix. These entries stay separate from the refreshable feed and model training files.
 

@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/i18n';
 import Icon from '@/components/WorkspaceIcon';
 import {
-  cottonCatalog, cottonPriceSource, cottonSeriesId, isCurrentSeries, marketDate, predictCotton, selectCottonSeries,
+  compareCottonForecasts, cottonCatalog, cottonPriceSource, cottonSeriesId, isCurrentSeries, marketDate, selectCottonSeries,
   storeCottonSeries, type CottonPrediction, type CottonSeries,
 } from '@/services/cottonForecast';
 
@@ -17,9 +17,8 @@ export default function PricePrediction() {
   const [catalogError, setCatalogError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [historical, setHistorical] = useState(false);
   const [activeHorizon, setActiveHorizon] = useState(7);
-  const [result, setResult] = useState<{ key: string; predictions?: CottonPrediction[] }>();
+  const [result, setResult] = useState<{ key: string; forecasts?: Awaited<ReturnType<typeof compareCottonForecasts>> }>();
 
   useEffect(() => {
     let active = true;
@@ -35,27 +34,23 @@ export default function PricePrediction() {
   const today = marketDate();
   const selection = series.find((item) => cottonSeriesId(item) === (selectedId ?? requested))
     ?? selectCottonSeries(series, profile?.district);
-  const showHistorical = historical && Boolean(selection?.archiveDate);
-  const asOf = showHistorical ? selection?.archiveDate : today;
-  const available = selection && asOf && (showHistorical || isCurrentSeries(selection, today));
-  const key = available ? cottonSeriesId(selection) + asOf : null;
+  const key = selection ? cottonSeriesId(selection) + today : null;
 
   useEffect(() => {
-    if (!selection || !key || !asOf) return;
+    if (!selection || !key) return;
     let active = true;
-    predictCotton(selection, asOf).then((predictions) => {
-      if (active) setResult({ key, predictions });
+    compareCottonForecasts(selection, today).then((forecasts) => {
+      if (active) setResult({ key, forecasts });
     }).catch(() => {
       if (active) setResult({ key });
     });
     return () => { active = false; };
-  }, [selection, key, asOf]);
+  }, [selection, key, today]);
 
-  const predictions = key && result?.key === key ? result.predictions : undefined;
-  const active = predictions?.find((item) => item.horizon_days === activeHorizon);
+  const forecasts = key && result?.key === key ? result.forecasts : undefined;
   const districts = [...new Set(series.map((item) => item.district))].sort();
   const districtSeries = series.filter((item) => item.district === selection?.district);
-  const currentAlternatives = series.filter((item) => isCurrentSeries(item, today))
+  const currentAlternatives = series.filter((item) => item !== selection && item.latestSource !== 'archive' && isCurrentSeries(item, today))
     .sort((a, b) => Number(b.district === selection?.district) - Number(a.district === selection?.district)
       || Number(b.variety === selection?.variety) - Number(a.variety === selection?.variety))
     .slice(0, 3);
@@ -105,69 +100,56 @@ export default function PricePrediction() {
               </select>
             </label>
           </div>
-          <p className="data-note">{t('forecast.latest', { date: date(selection.latestDate), price: money(selection.latestPrice) })}</p>
-          {selection.latestSource !== 'archive' && <a href={cottonPriceSource(selection.latestSource).url} target="_blank" rel="noreferrer"
-            className="detail-link">{t(selection.latestSource === 'official' ? 'directory.officialReport' : 'forecast.recentSource')}</a>}
         </section>
 
-        <div className="forecast-modes" role="group" aria-label={t('forecast.mode')}>
-          <button aria-pressed={!showHistorical} onClick={() => setHistorical(false)}>{t('forecast.current')}</button>
-          {selection.archiveDate && <button aria-pressed={showHistorical} onClick={() => setHistorical(true)}>{t('forecast.historical')}</button>}
+        <div className="forecast-modes" role="group" aria-label={t('forecast.horizon')}>
+          {[1, 7, 30].map((days) => (
+            <button key={days} aria-pressed={days === activeHorizon} onClick={() => setActiveHorizon(days)}>
+              {t(days === 1 ? 'forecast.oneDay' : 'forecast.days', { days: days.toLocaleString(locale) })}
+            </button>
+          ))}
         </div>
 
-        {!available && <section className="forecast-message">
-          <span className="tool-icon"><Icon name="info" /></span>
-          <div>
-            <h2>{t('forecast.staleTitle')}</h2>
-            <p>{t('forecast.staleBody', { date: date(selection.latestDate) })}</p>
-            {selection.archiveDate && <button className="detail-link" onClick={() => setHistorical(true)}>{t('forecast.historical')}<Icon name="arrow" /></button>}
-            {currentAlternatives.length > 0 && <section className="mt-3">
-              <h3 className="text-sm font-bold">{t('forecast.alternatives')}</h3>
-              <ul>{currentAlternatives.map((item) => <li key={cottonSeriesId(item)}>
-                <button className="detail-link text-left" onClick={() => { choose(item); setHistorical(false); }}>
-                  {item.market} · {item.district} · {item.variety} · {date(item.latestDate)}
-                </button>
-              </li>)}</ul>
-            </section>}
-          </div>
-        </section>}
         {key && result?.key !== key && <p role="status" className="skeleton-block mt-4 rounded-card p-4">{t('common.loading')}</p>}
-        {key && result?.key === key && !active && <p role="alert" className="notice-card error-notice">{t('forecast.predictionError')}</p>}
-        {active && predictions && <>
-          {showHistorical && selection.archiveDate && <p className="freshness-warning">{t('forecast.historicalBody', { date: date(selection.archiveDate) })}</p>}
-          {active.anchor_only && <p className="freshness-warning">{t('forecast.anchorOnly')}</p>}
-          <section className="forecast-hero" aria-live="polite">
-            <div className="forecast-heading">
-              <div>
-                <p className="forecast-label">{t('forecast.estimate', { days: active.horizon_days })}</p>
-                <h2>{money(active.predicted_price)} <span>{t('dashboard.unit')}</span></h2>
-              </div>
-              <span className={`confidence confidence-${active.confidence}`}>{t(showHistorical ? 'forecast.historical' : `forecast.${active.confidence}`)}</span>
-            </div>
-            <div className="range-track" aria-hidden="true"><span /><i /></div>
-            <div className="range-values">
-              <span>{money(active.range_80_low)}</span><span>{t(active.anchor_only ? 'forecast.indicativeRange' : 'forecast.range')}</span><span>{money(active.range_80_high)}</span>
-            </div>
-            <div className="forecast-meta">
-              <div><small>{t('forecast.target')}</small><strong>{date(active.target_date)}</strong></div>
-              <div><small>{t('dashboard.observed')}</small><strong>{date(active.latest_price_date)}</strong></div>
-              {active.validation_mape != null && <div><small>{t('forecast.validation')}</small>
-                <strong>{active.validation_mape.toLocaleString(locale, { maximumFractionDigits: 2 })}%</strong>
+        {key && result?.key === key && !forecasts && <p role="alert" className="notice-card error-notice">{t('forecast.predictionError')}</p>}
+        {forecasts && <div className="forecast-comparison">
+          <section className="white-card min-w-0" aria-labelledby="market-forecast-heading">
+            <h2 id="market-forecast-heading">{t('forecast.marketForecast')}</h2>
+            {forecasts.market.status === 'ready' ? <>
+              <p className="data-note">{t('forecast.latest', {
+                date: date(forecasts.market.basis.date), price: money(forecasts.market.basis.modal_price),
+              })}</p>
+              <a className="detail-link" href={cottonPriceSource(forecasts.market.basis.source).url} target="_blank" rel="noreferrer">
+                {t(forecasts.market.basis.source === 'official' ? 'directory.officialReport' : 'forecast.recentSource')}
+              </a>
+              <ForecastEstimate prediction={forecasts.market.predictions.find((item) => item.horizon_days === activeHorizon)}
+                date={date} money={money} locale={locale} />
+            </> : <>
+              <p className="forecast-message">{forecasts.market.status === 'stale'
+                ? t('forecast.staleBody', { date: date(forecasts.market.basis.date) }) : t('forecast.noMarketData')}</p>
+              {currentAlternatives.length > 0 && <div className="mt-3">
+                <h3 className="text-sm font-bold">{t('forecast.alternatives')}</h3>
+                <ul>{currentAlternatives.map((item) => <li key={cottonSeriesId(item)}>
+                  <button className="detail-link text-left" onClick={() => choose(item)}>
+                    {item.market} · {item.district} · {item.variety} · {date(item.latestDate)}
+                  </button>
+                </li>)}</ul>
               </div>}
-            </div>
+            </>}
           </section>
 
-          <div className="horizon-grid" role="group" aria-label={t('forecast.horizon')}>
-            {predictions.map((prediction) => (
-              <button key={prediction.horizon_days} className={`horizon-card ${activeHorizon === prediction.horizon_days ? 'active' : ''}`}
-                aria-pressed={activeHorizon === prediction.horizon_days} onClick={() => setActiveHorizon(prediction.horizon_days)}>
-                <span>{t(prediction.horizon_days === 1 ? 'forecast.oneDay' : 'forecast.days', {
-                  days: prediction.horizon_days.toLocaleString(locale),
-                })}</span><strong>{money(prediction.predicted_price)}</strong>
-              </button>
-            ))}
-          </div>
-        </>}
+          <section className="white-card min-w-0" aria-labelledby="archive-forecast-heading">
+            <h2 id="archive-forecast-heading">{t('forecast.archiveForecast')}</h2>
+            {forecasts.archive.status === 'ready' ? <>
+              <p className="data-note">{t('forecast.latest', {
+                date: date(forecasts.archive.basis.date), price: money(forecasts.archive.basis.modal_price),
+              })}</p>
+              <p className="text-sm text-ink-muted">{t('forecast.historicalBody')}</p>
+              <ForecastEstimate prediction={forecasts.archive.predictions.find((item) => item.horizon_days === activeHorizon)}
+                date={date} money={money} locale={locale} historical />
+            </> : <p className="forecast-message">{t('forecast.noArchiveData')}</p>}
+          </section>
+        </div>}
       </>}
       {catalog && <section className="white-card model-note">
         <h2>{t('forecast.about')}</h2>
@@ -175,4 +157,41 @@ export default function PricePrediction() {
       </section>}
     </div>
   );
+}
+
+function ForecastEstimate({ prediction, date, money, locale, historical = false }: {
+  prediction?: CottonPrediction;
+  date: (value: string) => string;
+  money: (value: number) => string;
+  locale: string;
+  historical?: boolean;
+}) {
+  const { t } = useI18n();
+  if (!prediction) return <p role="alert" className="notice-card error-notice">{t('forecast.predictionError')}</p>;
+  return <>
+    <div className="forecast-hero" aria-live="polite">
+      <div className="forecast-heading">
+        <div>
+          <p className="forecast-label">{t('forecast.estimate', { days: prediction.horizon_days.toLocaleString(locale) })}</p>
+          <h3 className="forecast-amount">{money(prediction.predicted_price)} <span>{t('dashboard.unit')}</span></h3>
+        </div>
+        <span className={`confidence confidence-${prediction.confidence}`}>
+          {t(historical ? 'forecast.historical' : `forecast.${prediction.confidence}`)}
+        </span>
+      </div>
+      <div className="range-track" aria-hidden="true"><span /><i /></div>
+      <div className="range-values">
+        <span>{money(prediction.range_80_low)}</span>
+        <span>{t(prediction.anchor_only ? 'forecast.indicativeRange' : 'forecast.range')}</span>
+        <span>{money(prediction.range_80_high)}</span>
+      </div>
+      <div className="forecast-meta">
+        <div><small>{t('forecast.target')}</small><strong>{date(prediction.target_date)}</strong></div>
+        {prediction.validation_mape != null && <div><small>{t('forecast.validation')}</small>
+          <strong>{prediction.validation_mape.toLocaleString(locale, { maximumFractionDigits: 2 })}%</strong>
+        </div>}
+      </div>
+    </div>
+    {prediction.anchor_only && <p className="freshness-warning">{t('forecast.anchorOnly')}</p>}
+  </>;
 }

@@ -101,8 +101,15 @@ interface ModelBundle {
 interface Runtime {
   model: ModelBundle;
   groups: Map<string, PriceRecord[]>;
+  marketGroups: Map<string, PriceRecord[]>;
   series: CottonSeries[];
 }
+
+type ForecastBasis = Pick<PriceRecord, 'date' | 'source' | 'modal_price'>;
+type ForecastView =
+  | { status: 'ready'; basis: ForecastBasis; predictions: CottonPrediction[] }
+  | { status: 'stale'; basis: ForecastBasis }
+  | { status: 'insufficient' };
 
 let runtimePromise: Promise<Runtime> | null = null;
 let nextRefresh = 0;
@@ -140,7 +147,9 @@ async function loadRuntime(): Promise<Runtime> {
   }
   // The official report can fill gaps in the mirror's dated feeds.
   const official = parseRecentReports(agmarknetReportCorrections, 'official');
-  const groups = groupSeries(mergeReports(records, [snapshot, live, official]));
+  const feeds = [snapshot, live, official];
+  const groups = groupSeries(mergeReports(records, feeds));
+  const marketGroups = groupSeries(mergeReports(records, feeds, false));
   const series = [...groups.values()].map((rows) => {
     const latest = rows[rows.length - 1];
     const archived = rows.filter((row) => row.source === 'archive');
@@ -150,7 +159,7 @@ async function loadRuntime(): Promise<Runtime> {
       latestSource: latest.source, archiveDate: archived.length > 1 ? archived[archived.length - 1].date : null,
     };
   }).sort((a, b) => b.latestDate.localeCompare(a.latestDate) || a.market.localeCompare(b.market));
-  return { model, groups, series };
+  return { model, groups, marketGroups, series };
 }
 
 async function readRecentReports(url: string, key: 'records' | 'data'): Promise<PriceRecord[]> {
@@ -188,11 +197,11 @@ function parseRecentReports(rows: unknown[], source: 'recent' | 'official'): Pri
   });
 }
 
-function mergeReports(archive: PriceRecord[], feeds: PriceRecord[][]): PriceRecord[] {
+function mergeReports(archive: PriceRecord[], feeds: PriceRecord[][], includeArchive = true): PriceRecord[] {
   const marketKey = (row: PriceRecord) => seriesKey(row).toLowerCase();
   const dayKey = (row: PriceRecord) => marketKey(row) + '\u001f' + row.date;
   const names = new Map(archive.map((row) => [marketKey(row), row]));
-  const merged = new Map(archive.map((row) => [dayKey(row), row]));
+  const merged = new Map<string, PriceRecord>(includeArchive ? archive.map((row) => [dayKey(row), row]) : []);
   for (const feed of feeds) {
     const reports = new Map<string, PriceRecord | null>();
     for (const row of feed) {
@@ -297,9 +306,36 @@ export async function predictCotton(
   asOf = marketDate(),
 ): Promise<CottonPrediction[]> {
   const runtime = await loadCottonRuntime();
+  return calculatePredictions(runtime.model, runtime.groups.get(seriesKey(selection)) ?? [], asOf);
+}
+
+export async function compareCottonForecasts(selection: CottonSeries, today = marketDate()) {
+  const runtime = await loadCottonRuntime();
   const key = seriesKey(selection);
-  const rows = runtime.groups.get(key);
-  if (!rows || rows.length < 2) throw new Error('This market and variety do not have enough verified observations.');
+  const archiveRows = (runtime.groups.get(key) ?? []).filter((row) => row.source === 'archive' && row.date <= today);
+  const marketRows = (runtime.marketGroups.get(key) ?? []).filter((row) => row.date <= today);
+  const archiveBasis = archiveRows[archiveRows.length - 1];
+  const marketBasis = marketRows[marketRows.length - 1];
+  const archive: ForecastView = archiveRows.length > 1
+    ? { status: 'ready', basis: archiveBasis, predictions: calculatePredictions(runtime.model, archiveRows, archiveBasis.date) }
+    : { status: 'insufficient' };
+
+  let market: ForecastView = { status: 'insufficient' };
+  if (marketBasis) {
+    const age = daysBetween(new Date(marketBasis.dateMs), parseDate(today));
+    // Use archive history only to satisfy the minimum observation requirement for a new API report.
+    const earlierArchive = archiveRows.filter((row) => row.date < marketRows[0].date);
+    const history = marketRows.length > 1 ? marketRows : [...earlierArchive, ...marketRows];
+    if (age > MAX_COTTON_DATA_AGE) market = { status: 'stale', basis: marketBasis };
+    else if (history.length > 1) {
+      market = { status: 'ready', basis: marketBasis, predictions: calculatePredictions(runtime.model, history, today) };
+    }
+  }
+  return { archive, market };
+}
+
+function calculatePredictions(model: ModelBundle, rows: PriceRecord[], asOf: string): CottonPrediction[] {
+  if (rows.length < 2) throw new Error('This market and variety do not have enough verified observations.');
 
   const asOfMs = parseDate(asOf).getTime();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(asOfMs) || isoDate(new Date(asOfMs)) !== asOf) {
@@ -314,7 +350,7 @@ export async function predictCotton(
     throw new Error(`The latest verified price for this market is ${ageDays} days old. Choose a market with newer data.`);
   }
 
-  return runtime.model.models.map((h) => {
+  return model.models.map((h) => {
     const month = new Date(current.dateMs).getUTCMonth() + 1;
     let point = current.modal_price;
     const anchorOnly = h.prediction_strategy === 'ridge_blend' && current.source !== 'archive';

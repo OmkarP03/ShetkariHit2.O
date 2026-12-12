@@ -117,8 +117,8 @@
   .forecast-hero { @apply mt-5 overflow-hidden rounded-[24px] bg-[#123D2B] p-6 text-white shadow-[0_18px_40px_rgba(18,61,43,0.18)]; }
   .forecast-heading { @apply flex flex-wrap items-start justify-between gap-4; }
   .forecast-label { @apply text-sm font-semibold text-[#B9DAC8]; }
-  .forecast-heading h2 { @apply mt-2 text-[38px] font-bold leading-none tracking-[-0.04em]; }
-  .forecast-heading h2 span { @apply text-base font-normal tracking-normal text-[#B9DAC8]; }
+  .forecast-amount { @apply mt-2 text-[38px] font-bold leading-none tracking-[-0.04em]; }
+  .forecast-amount span { @apply text-base font-normal tracking-normal text-[#B9DAC8]; }
   .confidence { @apply rounded-full border px-3 py-1.5 text-xs font-semibold; }
   .confidence-normal { @apply border-[#75C59A] bg-[#1E6042] text-[#DFF5E8]; }
   .confidence-reduced { @apply border-[#D6AE68] bg-[#604B25] text-[#FFF1D4]; }
@@ -128,18 +128,12 @@
   .range-track i { @apply absolute left-1/2 top-1/2 h-5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white; }
   .range-values { @apply mt-2 flex items-center justify-between gap-2 text-xs text-[#D0E8DA]; }
   .range-values span:nth-child(2) { @apply text-center text-[11px] uppercase tracking-wider; }
-  .forecast-meta { @apply mt-6 grid grid-cols-3 gap-3 border-t border-white/15 pt-5; }
+  .forecast-meta { @apply mt-6 grid grid-cols-2 gap-3 border-t border-white/15 pt-5; }
   .forecast-meta div { @apply min-w-0; }
   .forecast-meta small { @apply block truncate text-[11px] text-[#A8CDB9]; }
   .forecast-meta strong { @apply mt-1 block text-sm font-semibold; }
   .skeleton-block { @apply min-h-[260px] animate-pulse bg-[#DCE9E1]; }
 
-  .horizon-grid { @apply mt-4 grid grid-cols-3 gap-3; }
-  .horizon-card { @apply min-w-0 rounded-2xl border border-hairline bg-white p-4 text-left shadow-[0_6px_20px_rgba(26,73,47,0.04)] transition; }
-  .horizon-card > span { @apply block text-xs font-semibold text-ink-muted; }
-  .horizon-card strong { @apply mt-2 block truncate text-lg font-bold text-ink; }
-  .horizon-card small { @apply mt-1 block text-[11px] font-semibold; }
-  .horizon-card.active { @apply border-leaf bg-leaf-soft shadow-[0_0_0_1px_#187A47]; }
 
   .line-icon { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-leaf-soft text-leaf; }
   .line-icon svg { @apply h-6 w-6 fill-none stroke-current stroke-[1.8]; }
@@ -159,10 +153,6 @@
   .error-notice { @apply border-[#F0C9CA] bg-[#FFF5F5] text-danger; }
 
   @media (max-width: 520px) {
-    .forecast-heading h2 { @apply text-[32px]; }
-    .forecast-meta { @apply grid-cols-2; }
-    .horizon-grid { @apply gap-2; }
-    .horizon-card { @apply p-3; }
-    .horizon-card strong { @apply text-base; }
+    .forecast-amount { @apply text-[32px]; }
   }
 }
